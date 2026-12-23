@@ -4,7 +4,6 @@ export default class SchemaController {
     this.initialization = null;
     this.payloadEditor = null;
     this.schemaEditor = null;
-    this.schemaAbortController = null;
     this.isSchemaReadable = true;
   }
 
@@ -38,16 +37,12 @@ export default class SchemaController {
       onClick: () => this.generateSchema(),
     });
 
-    if (this.schemaAbortController) this.schemaAbortController.abort();
-    this.schemaAbortController = new AbortController();
-    const { signal } = this.schemaAbortController;
-
-    this.bindEvents(signal);
+    this.bindEvents();
     this.validatePayload();
   }
 
-  bindEvents(signal) {
-    this.schemaEditor.editor.onDidChangeModelContent(() => this.validatePayload(), null, signal);
+  bindEvents() {
+    this.schemaEditor.editor.onDidChangeModelContent(() => this.validatePayload());
 
     // Monaco validates each payload change in a worker: show the result when it arrives
     const payloadUri = this.payloadEditor.editor.getModel().uri.toString();
@@ -78,8 +73,7 @@ export default class SchemaController {
         (mousedownEvent) => ({
           startY: mousedownEvent.clientY,
           startHeight: errorPanel.offsetHeight,
-        }),
-        signal
+        })
       );
     }
 
@@ -102,9 +96,7 @@ export default class SchemaController {
           outputContainer.style.flex = `1 1 0`;
           this.payloadEditor.editor.layout();
           this.schemaEditor.editor.layout();
-        },
-        null,
-        signal
+        }
       );
     }
   }

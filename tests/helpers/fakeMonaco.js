@@ -22,11 +22,14 @@ function createModel(initialValue = '') {
   let value = initialValue;
   let past = [];
   let future = [];
+  const update = (next, event) => {
+    value = next;
+    change.fire({ isUndoing: false, isRedoing: false, ...event });
+  };
   const step = (from, to, event) => {
     if (from.length === 0) return;
     to.push(value);
-    value = from.pop();
-    change.fire({ isUndoing: false, isRedoing: false, ...event });
+    update(from.pop(), event);
   };
   return {
     uri: { toString: () => uri },
@@ -34,16 +37,14 @@ function createModel(initialValue = '') {
     setValue(next) {
       // Same behavior as the real text model
       if (next === null || next === undefined) throw new Error('Illegal argument');
-      value = next;
       [past, future] = [[], []];
-      change.fire({ isUndoing: false, isRedoing: false });
+      update(next);
     },
     // Test helper: an edit is an undo step, but setValue is not
     edit(next) {
       past.push(value);
       future = [];
-      value = next;
-      change.fire({ isUndoing: false, isRedoing: false });
+      update(next);
     },
     undo: () => step(past, future, { isUndoing: true }),
     redo: () => step(future, past, { isRedoing: true }),

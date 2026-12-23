@@ -132,12 +132,11 @@ describe('SchemaController', () => {
     expect(controller.payloadEditor.editor.layout).toHaveBeenCalledTimes(4);
   });
 
-  it('works without handles and replaces an old abort controller', async () => {
+  it('works without handles', async () => {
     byId('schema-resize-handle').remove();
     byId('schema-splitter').remove();
-    const old = (controller.schemaAbortController = new AbortController());
     await controller.init();
-    expect(old.signal.aborted).toBe(true);
+    expect(panel().textContent).toContain('Document is valid');
   });
 
   describe('fixed bugs', () => {

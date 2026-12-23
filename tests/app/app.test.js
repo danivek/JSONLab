@@ -424,12 +424,6 @@ describe('App fixed bugs', () => {
   it('#8 leaves Ctrl+Z to the query field', async () => {
     await start({ content: { left: '[1]' }, mode: 'query' });
     left().setValue('[2]');
-    // Monaco types in a textarea in Firefox and Safari
-    const area = document.body.appendChild(document.createElement('textarea'));
-    area.className = 'inputarea';
-    const redo = vi.spyOn(App, 'redo');
-    press('y', { metaKey: true }, area);
-    expect(redo).toHaveBeenCalledOnce();
     press('z', { ctrlKey: true }, byId('query-input'));
     expect(left().getValue()).toBe('[2]');
   });

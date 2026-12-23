@@ -270,35 +270,37 @@ export default class JsonEditor {
   /** An edit, because the setValue of Monaco clears its undo steps */
   setValue(value) {
     if (!this.editor) return;
-    const model = this.editor.getModel();
-    const current = model.getValue();
+    const current = this.editor.getModel().getValue();
     const text = value.replace(/\r\n?/g, '\n');
     if (text !== current) {
       // Replace only the part that changes: each undo step keeps a copy of it
       const shortest = Math.min(current.length, text.length);
       let start = 0;
-      while (start < shortest && current[start] === text[start]) start++;
+      while (start < shortest && current.charCodeAt(start) === text.charCodeAt(start)) start++;
       let end = 0;
-      while (end < shortest - start && current.at(-1 - end) === text.at(-1 - end)) end++;
+      while (
+        end < shortest - start &&
+        current.charCodeAt(current.length - 1 - end) === text.charCodeAt(text.length - 1 - end)
+      ) end++;
       // Do not cut an emoji: its two halves must stay together
       if (/[\uD800-\uDBFF]/.test(text.charAt(start - 1))) start--;
       if (/[\uDC00-\uDFFF]/.test(text.charAt(text.length - end))) end--;
-      const range = monaco.Range.fromPositions(
-        model.getPositionAt(start),
-        model.getPositionAt(current.length - end)
-      );
-      this.editor.pushUndoStop();
-      this.editor.executeEdits('setValue', [{ range, text: text.slice(start, text.length - end) }]);
-      this.editor.pushUndoStop();
+      this.applyEdits([{ start, end: current.length - end, text: text.slice(start, text.length - end) }]);
     }
     this.editor.setPosition({ lineNumber: 1, column: 1 });
     this.editor.setScrollTop(0);
-    this.refreshView();
   }
 
-  /** The tree and the table do not follow the text */
-  refreshView() {
-    if (this.mode !== 'text') this.switchMode(this.mode);
+  /** Undo steps of their own: one undo must not also remove the typed text */
+  applyEdits(edits) {
+    const model = this.editor.getModel();
+    const operations = edits.map(({ start, end, text }) => ({
+      range: monaco.Range.fromPositions(model.getPositionAt(start), model.getPositionAt(end)),
+      text,
+    }));
+    this.editor.pushUndoStop();
+    this.editor.executeEdits('jsonlab', operations);
+    this.editor.pushUndoStop();
   }
 
   onContentChange({ isUndoing, isRedoing }) {
@@ -307,6 +309,8 @@ export default class JsonEditor {
     if (!this.isFormatting && !isUndoing && !isRedoing) this.scheduleAutoFormat();
     this.updateStatusBar();
     this.scheduleSave();
+    // The tree and the table do not follow the text
+    if (this.mode !== 'text') this.switchMode(this.mode);
   }
 
   scheduleAutoFormat() {
@@ -331,16 +335,9 @@ export default class JsonEditor {
       .getSelections()
       .map((selection) => [move(selection.getSelectionStart()), move(selection.getPosition())]);
 
-    const operations = edits.map(({ start, end, text: space }) => ({
-      range: monaco.Range.fromPositions(model.getPositionAt(start), model.getPositionAt(end)),
-      text: space,
-    }));
-    // Undo steps of its own: one undo must not also remove the typed text
-    this.editor.pushUndoStop();
     this.isFormatting = true;
-    this.editor.executeEdits('autoformat', operations);
+    this.applyEdits(edits);
     this.isFormatting = false;
-    this.editor.pushUndoStop();
 
     this.editor.setSelections(
       selections.map((offsets) =>
@@ -418,8 +415,8 @@ export default class JsonEditor {
     else if (this.mode === 'tree') this.treeView?.collapseAll();
   }
 
-  undo() { this.editor.getModel().undo(); this.refreshView(); }
-  redo() { this.editor.getModel().redo(); this.refreshView(); }
+  undo() { this.editor.getModel().undo(); }
+  redo() { this.editor.getModel().redo(); }
 
   async copyToClipboard() {
     try {
