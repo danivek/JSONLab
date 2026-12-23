@@ -325,23 +325,29 @@ export default class JsonEditor {
     const { lineNumber, column } = this.editor.getPosition();
     const top = this.editor.getTopForPosition(lineNumber, column) - this.editor.getScrollTop();
     const isVisible = top >= 0 && top < this.editor.getLayoutInfo().height;
-    // Monaco loses the cursor when there are more than 1,000 edits
-    const selection = this.editor.getSelection();
-    const offsets = [selection.getSelectionStart(), selection.getPosition()].map((position) =>
-      JsonUtils.moveOffset(text, edits, model.getOffsetAt(position))
-    );
+    // Monaco loses the cursors when there are more than 1,000 edits
+    const move = (position) => JsonUtils.moveOffset(text, edits, model.getOffsetAt(position));
+    const selections = this.editor
+      .getSelections()
+      .map((selection) => [move(selection.getSelectionStart()), move(selection.getPosition())]);
 
     const operations = edits.map(({ start, end, text: space }) => ({
       range: monaco.Range.fromPositions(model.getPositionAt(start), model.getPositionAt(end)),
       text: space,
     }));
+    // Undo steps of its own: one undo must not also remove the typed text
+    this.editor.pushUndoStop();
     this.isFormatting = true;
     this.editor.executeEdits('autoformat', operations);
     this.isFormatting = false;
+    this.editor.pushUndoStop();
 
-    const [anchor, cursor] = offsets.map((offset) => model.getPositionAt(offset));
-    this.editor.setSelection(monaco.Selection.fromPositions(anchor, cursor));
-    if (isVisible) this.editor.revealPositionInCenterIfOutsideViewport(cursor);
+    this.editor.setSelections(
+      selections.map((offsets) =>
+        monaco.Selection.fromPositions(...offsets.map((offset) => model.getPositionAt(offset)))
+      )
+    );
+    if (isVisible) this.editor.revealPositionInCenterIfOutsideViewport(this.editor.getPosition());
   }
 
   /** Debounce IndexedDB writes to avoid excessive I/O on every keystroke */

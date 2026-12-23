@@ -309,6 +309,22 @@ describe('App sharing', () => {
     expect(left().getValue()).toBe('[1]');
   });
 
+  it('asks only for the last link when a second one arrives', async () => {
+    await start();
+    left().setValue('{"own":1}');
+    for (const content of ['[1]', '[2]']) {
+      const url = await ShareUtils.generateShareUrl(JSON.stringify({ l: { c: content } }));
+      location.hash = new URL(url).hash;
+      await vi.waitFor(() => expect(byId('confirm-ok')).not.toBeNull());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(document.querySelectorAll('#confirm-ok')).toHaveLength(1);
+    expect(toast()).toBeUndefined();
+    click(byId('confirm-ok'));
+    await vi.waitFor(() => expect(toast()).toBe('Shared workspace loaded!'));
+    expect(left().getValue()).toBe('[2]');
+  });
+
   it('restores a shared query and runs it', async () => {
     await start({ content: { left: '{"a":0}', right: '[2]' } });
     await App.loadWorkspaceState({ m: 'query', l: { c: '{"a":1}' }, q: { i: 'a', e: 'jmespath' } });

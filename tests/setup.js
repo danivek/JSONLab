@@ -47,7 +47,7 @@ beforeEach(() => {
 
   Object.assign(App, {
     editors: [], activeEditor: null, compareManager: null, queryManager: null, schemaManager: null,
-    copyToRightBtn: undefined, pendingImportTarget: null,
+    shareAbortController: null, copyToRightBtn: undefined, pendingImportTarget: null,
   });
   Modal.activeModal = null;
 

@@ -74,6 +74,15 @@ describe('Modal.alert and Modal.confirm', () => {
     }
   );
 
+  it('confirm answers no when its signal stops it', async () => {
+    const controller = new AbortController();
+    const answered = Modal.confirm('Sure?', 'Title', controller.signal);
+    controller.abort();
+    expect(await answered).toBe(false);
+    expect(await Modal.confirm('Sure?', 'Title', controller.signal)).toBe(false);
+    expect(modal()).toBeNull();
+  });
+
   it('uses a custom title', () => {
     Modal.alert('m', 'Custom alert');
     Modal.confirm('m', 'Custom confirm');
