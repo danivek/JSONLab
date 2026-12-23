@@ -57,7 +57,7 @@ export default class JsonEditor {
         <button class="btn btn-secondary btn-example" title="Load Example JSON"><i data-lucide="file-up" class="icon"></i> Load Example</button>
       </div>
       <div class="toolbar-group toolbar-group-right"></div>
-      <input type="file" class="hidden-file-input" accept=".json,.csv,.txt" hidden>
+      <input type="file" class="hidden-file-input" accept=".json,.csv,.txt,.yaml,.yml" hidden>
     `;
     this.wrapper.appendChild(this.primaryToolbar);
 
@@ -86,11 +86,13 @@ export default class JsonEditor {
 
   importFile(file) {
     const reader = new FileReader();
-    reader.onload = (e) => this.handleImportContent(e.target.result, file.name.endsWith('.csv'));
+    const isCsv = file.name.endsWith('.csv');
+    const isYaml = file.name.endsWith('.yaml') || file.name.endsWith('.yml');
+    reader.onload = (e) => this.handleImportContent(e.target.result, isCsv, isYaml);
     reader.readAsText(file);
   }
 
-  handleImportContent(content, isCsv) {
+  handleImportContent(content, isCsv, isYaml) {
     let valueToSet = content;
     if (isCsv && window.CsvUtils) {
       try {
@@ -98,6 +100,14 @@ export default class JsonEditor {
         valueToSet = JSON.stringify(CsvUtils.csvToJson(content, delimiter), null, 2);
       } catch (e) {
         App.showToast('CSV Error: ' + e.message, 'error');
+        return;
+      }
+    } else if (isYaml && window.JsonUtils) {
+      try {
+        const yamlObj = JsonUtils.fromYaml(content);
+        valueToSet = JSON.stringify(yamlObj, null, 2);
+      } catch (e) {
+        App.showToast('YAML Error: ' + e.message, 'error');
         return;
       }
     } else if (window.JsonUtils) {
@@ -180,6 +190,16 @@ export default class JsonEditor {
       minimap: { enabled: false },
       formatOnPaste: true,
       formatOnType: true,
+      bracketPairColorization: { enabled: true, independentColorPoolPerBracketType: true },
+      guides: {
+        bracketPairs: 'active',
+        indentation: true,
+        highlightActiveIndentation: true,
+      },
+      renderLineHighlight: 'all',
+      matchBrackets: 'always',
+      cursorBlinking: 'smooth',
+      smoothScrolling: true,
     });
 
     this.editor.onDidChangeModelContent(() => this.onContentChange());
@@ -366,6 +386,18 @@ export default class JsonEditor {
       App.showToast('Copied to clipboard', 'success');
     } catch (e) {
       App.showToast('Failed to copy: ' + e.message, 'error');
+    }
+  }
+
+  async copyAsYaml() {
+    if (!window.JsonUtils) return;
+    try {
+      const parsed = JSON.parse(this.getValue());
+      const yamlStr = JsonUtils.toYaml(parsed);
+      await navigator.clipboard.writeText(yamlStr);
+      App.showToast('Copied as YAML to clipboard', 'success');
+    } catch (e) {
+      App.showToast('Failed to convert to YAML: ' + e.message, 'error');
     }
   }
 

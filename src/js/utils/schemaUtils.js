@@ -38,7 +38,7 @@ const SchemaUtils = {
             
             return { 
                 type: "array", 
-                items: unifiedItems || {} 
+                items: unifiedItems
             };
         }
 
