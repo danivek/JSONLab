@@ -44,6 +44,21 @@ describe('QueryController', () => {
     expect(app.showToast).toHaveBeenCalledWith('Query result applied to editor', 'success');
   });
 
+  it('keeps large numbers, or warns when it cannot', () => {
+    app.editors[0].getValue = () => '[12345678901234567890,1]';
+    controller.init();
+    byId('query-input').value = '$';
+    controller.runQuery();
+    controller.applyQueryResult();
+    expect(app.editors[0].setValue.mock.lastCall[0]).toContain('12345678901234567890');
+    expect(app.showToast).toHaveBeenLastCalledWith('Query result applied to editor', 'success');
+
+    controller.queryInputEditor.setValue('[12345678901234567890,12345678901234567891]');
+    controller.runQuery();
+    controller.applyQueryResult();
+    expect(app.showToast).toHaveBeenLastCalledWith('Query result applied, but some large numbers are rounded');
+  });
+
   it('refuses to apply an error, an empty result or invalid JSON', () => {
     controller.init();
     byId('query-input').value = 'a[';

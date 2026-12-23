@@ -14,9 +14,6 @@ export default class JsonEditor {
     this.autoFormatTimer = null;
     this.saveDebounceTimer = null;
     this.editor = null; // Monaco instance
-    this.history = [];
-    this.historyIndex = -1;
-    this.maxHistory = 50;
 
     this.wrapper = DomUtils.createElement('div', { className: 'editor-instance' });
     this.container.appendChild(this.wrapper);
@@ -43,7 +40,6 @@ export default class JsonEditor {
 
     await this.initMonaco();
     this.switchMode(this.mode);
-    this.saveToHistory();
   }
 
   createPrimaryToolbar() {
@@ -91,11 +87,15 @@ export default class JsonEditor {
   }
 
   /**
-   * Load imported text. The extension of the file name selects the conversion.
+   * Load imported text. The first name with a known extension selects the conversion.
+   * Valid JSON stays as is: a server can send it for /report.csv?format=json.
    */
-  handleImportContent(content, fileName) {
-    const extension = fileName.split('.').pop().toLowerCase();
-    const format = extension === 'csv' ? 'CSV' : /^ya?ml$/.test(extension) ? 'YAML' : 'JSON';
+  handleImportContent(content, ...names) {
+    const extension = names
+      .map((name) => name.split('.').pop().toLowerCase())
+      .find((end) => /^(csv|json|ya?ml)$/.test(end));
+    const isJson = !extension || extension === 'json' || JsonUtils.validate(content).valid;
+    const format = isJson ? 'JSON' : extension === 'csv' ? 'CSV' : 'YAML';
     let valueToSet = content;
     try {
       if (format === 'CSV') {
@@ -194,7 +194,9 @@ export default class JsonEditor {
       smoothScrolling: true,
     });
 
-    this.editor.onDidChangeModelContent(() => this.onContentChange());
+    // The default line end depends on the system, but the app writes LF
+    this.editor.getModel().setEOL(monaco.editor.EndOfLineSequence.LF);
+    this.editor.onDidChangeModelContent((e) => this.onContentChange(e));
     this.editor.onDidFocusEditorWidget(() => App.setActiveEditor(this));
     this.editor.onDidChangeCursorPosition((e) => this.onCursorChange(e));
     this.updateStatusBar();
@@ -265,49 +267,81 @@ export default class JsonEditor {
   }
 
   getValue() { return this.editor?.getValue() || ''; }
+  /** An edit, because the setValue of Monaco clears its undo steps */
   setValue(value) {
-    if (this.editor) {
-      this.editor.setValue(value);
-      if (this.mode !== 'text') this.switchMode(this.mode);
+    if (!this.editor) return;
+    const model = this.editor.getModel();
+    const current = model.getValue();
+    const text = value.replace(/\r\n?/g, '\n');
+    if (text !== current) {
+      // Replace only the part that changes: each undo step keeps a copy of it
+      const shortest = Math.min(current.length, text.length);
+      let start = 0;
+      while (start < shortest && current[start] === text[start]) start++;
+      let end = 0;
+      while (end < shortest - start && current.at(-1 - end) === text.at(-1 - end)) end++;
+      // Do not cut an emoji: its two halves must stay together
+      if (/[\uD800-\uDBFF]/.test(text.charAt(start - 1))) start--;
+      if (/[\uDC00-\uDFFF]/.test(text.charAt(text.length - end))) end--;
+      const range = monaco.Range.fromPositions(
+        model.getPositionAt(start),
+        model.getPositionAt(current.length - end)
+      );
+      this.editor.pushUndoStop();
+      this.editor.executeEdits('setValue', [{ range, text: text.slice(start, text.length - end) }]);
+      this.editor.pushUndoStop();
     }
+    this.editor.setPosition({ lineNumber: 1, column: 1 });
+    this.editor.setScrollTop(0);
+    this.refreshView();
   }
 
-  onContentChange() {
-    // The formatted text replaces the typed text: it is not a new undo step
-    if (this.isFormatting) this.history[this.historyIndex] = this.getValue();
-    else this.saveToHistory();
+  /** The tree and the table do not follow the text */
+  refreshView() {
+    if (this.mode !== 'text') this.switchMode(this.mode);
+  }
+
+  onContentChange({ isUndoing, isRedoing }) {
+    clearTimeout(this.autoFormatTimer);
+    // A format after an undo would remove the redo steps
+    if (!this.isFormatting && !isUndoing && !isRedoing) this.scheduleAutoFormat();
     this.updateStatusBar();
     this.scheduleSave();
-    if (this.isFormatting) return;
+  }
 
-    clearTimeout(this.autoFormatTimer);
-    if (this.autoFormatEnabled && this.mode === 'text' && this.editor) {
-      if (JsonUtils.validate(this.getValue()).valid) {
-        this.autoFormatTimer = setTimeout(() => this.autoFormat(), 800);
-      }
+  scheduleAutoFormat() {
+    if (this.autoFormatEnabled && this.mode === 'text' && JsonUtils.validate(this.getValue()).valid) {
+      this.autoFormatTimer = setTimeout(() => this.autoFormat(), 800);
     }
   }
 
   /** Not the Monaco format action: it needs the JSON worker, which can stop before it answers */
   autoFormat() {
     const model = this.editor.getModel();
-    const edits = JsonUtils.getFormatEdits(model.getValue()).map(({ start, end, text }) => {
-      const from = model.getPositionAt(start);
-      const to = model.getPositionAt(end);
-      return {
-        range: {
-          startLineNumber: from.lineNumber,
-          startColumn: from.column,
-          endLineNumber: to.lineNumber,
-          endColumn: to.column,
-        },
-        text,
-      };
-    });
+    const text = model.getValue();
+    const edits = JsonUtils.getFormatEdits(text);
     if (edits.length === 0) return;
+
+    const { lineNumber, column } = this.editor.getPosition();
+    const top = this.editor.getTopForPosition(lineNumber, column) - this.editor.getScrollTop();
+    const isVisible = top >= 0 && top < this.editor.getLayoutInfo().height;
+    // Monaco loses the cursor when there are more than 1,000 edits
+    const selection = this.editor.getSelection();
+    const offsets = [selection.getSelectionStart(), selection.getPosition()].map((position) =>
+      JsonUtils.moveOffset(text, edits, model.getOffsetAt(position))
+    );
+
+    const operations = edits.map(({ start, end, text: space }) => ({
+      range: monaco.Range.fromPositions(model.getPositionAt(start), model.getPositionAt(end)),
+      text: space,
+    }));
     this.isFormatting = true;
-    this.editor.executeEdits('autoformat', edits);
+    this.editor.executeEdits('autoformat', operations);
     this.isFormatting = false;
+
+    const [anchor, cursor] = offsets.map((offset) => model.getPositionAt(offset));
+    this.editor.setSelection(monaco.Selection.fromPositions(anchor, cursor));
+    if (isVisible) this.editor.revealPositionInCenterIfOutsideViewport(cursor);
   }
 
   /** Debounce IndexedDB writes to avoid excessive I/O on every keystroke */
@@ -341,7 +375,8 @@ export default class JsonEditor {
         }
       } catch { /* ignore repair failure */ }
     }
-    this.toolbar?.updateUndoRedo(this.historyIndex > 0, this.historyIndex < this.history.length - 1);
+    const model = this.editor.getModel();
+    this.toolbar?.updateUndoRedo(model.canUndo(), model.canRedo());
   }
 
   toggleAutoFormat() {
@@ -349,6 +384,7 @@ export default class JsonEditor {
     StorageUtils.save(StorageUtils.KEYS.WORKSPACE_AUTOFORMAT + this.id, String(this.autoFormatEnabled));
     this.toolbar?.updateAutoFormatState?.(this.autoFormatEnabled);
     if (this.autoFormatEnabled) this.format();
+    else clearTimeout(this.autoFormatTimer);
     App.showToast(`Autoformat ${this.autoFormatEnabled ? 'enabled' : 'disabled'}`, this.autoFormatEnabled ? 'success' : 'info');
   }
 
@@ -359,8 +395,7 @@ export default class JsonEditor {
   
   sort(descending = false) {
     try {
-      const sorted = JsonUtils.sortKeys(JsonUtils.parse(this.getValue()), descending);
-      this.setValue(JSON.stringify(sorted, null, 2));
+      this.setValue(JsonUtils.stringifySorted(JsonUtils.parse(this.getValue()), descending));
       App.showToast(`JSON keys sorted ${descending ? 'descending' : 'alphabetically'}`, 'success');
     } catch (e) {
       App.showToast('Cannot sort: ' + e.message, 'error');
@@ -377,17 +412,8 @@ export default class JsonEditor {
     else if (this.mode === 'tree') this.treeView?.collapseAll();
   }
 
-  undo() { if (this.historyIndex > 0) { this.historyIndex--; this.setValue(this.history[this.historyIndex]); } }
-  redo() { if (this.historyIndex < this.history.length - 1) { this.historyIndex++; this.setValue(this.history[this.historyIndex]); } }
-
-  saveToHistory() {
-    const content = this.getValue();
-    if (this.history[this.historyIndex] === content) return;
-    this.history = this.history.slice(0, this.historyIndex + 1);
-    this.history.push(content);
-    if (this.history.length > this.maxHistory) this.history.shift();
-    this.historyIndex = this.history.length - 1;
-  }
+  undo() { this.editor.getModel().undo(); this.refreshView(); }
+  redo() { this.editor.getModel().redo(); this.refreshView(); }
 
   async copyToClipboard() {
     try {

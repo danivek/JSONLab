@@ -30,11 +30,6 @@ export default class CompareController {
 
     if (this.diffEditor) {
       const prevModel = this.diffEditor.getModel();
-      if (prevModel) {
-        prevModel.original?.dispose();
-        prevModel.modified?.dispose();
-      }
-
       const originalModel = monaco.editor.createModel(leftContent, 'json');
       const modifiedModel = monaco.editor.createModel(rightContent, 'json');
       
@@ -56,6 +51,9 @@ export default class CompareController {
         original: originalModel,
         modified: modifiedModel,
       });
+      // After setModel: Monaco logs an error when it loses a model that it shows
+      prevModel?.original.dispose();
+      prevModel?.modified.dispose();
       monaco.editor.setTheme(Theme.getMonacoTheme());
       this.updateDiffSummary();
     }
@@ -116,15 +114,15 @@ export default class CompareController {
       if (this.isApplyingPatch) return;
       try {
         const patchStr = this.patchEditor.getValue();
-        const patchArray = JSON.parse(patchStr || '[]');
+        const patchArray = JsonUtils.parseMarked(patchStr || '[]');
         const originalModel = this.diffEditor.getModel().original;
-        const originalJson = JSON.parse(originalModel.getValue() || '{}');
+        const originalJson = JsonUtils.parseMarked(originalModel.getValue() || '{}');
 
         if (window.jsonpatch) {
           const result = window.jsonpatch.applyPatch(originalJson, patchArray, true, false);
           const newDoc = result.newDocument;
           const modifiedModel = this.diffEditor.getModel().modified;
-          const modifiedVal = JSON.stringify(newDoc, null, 2);
+          const modifiedVal = JsonUtils.stringifyMarked(newDoc);
 
           if (modifiedModel.getValue() !== modifiedVal) {
             try {
@@ -215,11 +213,11 @@ export default class CompareController {
 
     if (this.patchEditor && !this.isApplyingPatch) {
       try {
-        const obj1 = JSON.parse(original);
-        const obj2 = JSON.parse(modified);
+        const obj1 = JsonUtils.parseMarked(original);
+        const obj2 = JsonUtils.parseMarked(modified);
         if (window.DiffUtils) {
           const patch = DiffUtils.generateJsonPatch(obj1, obj2);
-          const patchStr = JSON.stringify(patch, null, 2);
+          const patchStr = JsonUtils.stringifyMarked(patch);
           if (this.patchEditor.getValue() !== patchStr && !this.patchEditor.hasWidgetFocus()) {
             this.isApplyingPatch = true;
             this.patchEditor.setValue(patchStr);

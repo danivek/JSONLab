@@ -238,7 +238,7 @@ describe('App URL import', () => {
     it('converts a file that the query of the URL names', async () => {
       await start({ content: { left: '[1]' } });
       respond('a\n1');
-      await App.importFromUrl('https://example.com/export?file=report.csv');
+      await App.importFromUrl('https://example.com/export?file=report.csv&token=abc');
       expect(JSON.parse(left().getValue())).toEqual([{ a: 1 }]);
     });
     it('#10 converts YAML from a URL', async () => {
@@ -296,6 +296,17 @@ describe('App sharing', () => {
     location.hash = '#share=%%%';
     await start();
     await vi.waitFor(() => expect(toast()).toBe('Failed to load shared workspace'));
+  });
+
+  it('loads a link that the user opens in the same tab, and asks before it replaces unsaved text', async () => {
+    await start();
+    left().setValue('{"own":1}');
+    const confirm = vi.spyOn(Modal, 'confirm').mockResolvedValue(true);
+    const url = await ShareUtils.generateShareUrl(JSON.stringify({ l: { c: '[1]' } }));
+    location.hash = new URL(url).hash;
+    await vi.waitFor(() => expect(toast()).toBe('Shared workspace loaded!'));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(left().getValue()).toBe('[1]');
   });
 
   it('restores a shared query and runs it', async () => {
@@ -397,6 +408,12 @@ describe('App fixed bugs', () => {
   it('#8 leaves Ctrl+Z to the query field', async () => {
     await start({ content: { left: '[1]' }, mode: 'query' });
     left().setValue('[2]');
+    // Monaco types in a textarea in Firefox and Safari
+    const area = document.body.appendChild(document.createElement('textarea'));
+    area.className = 'inputarea';
+    const redo = vi.spyOn(App, 'redo');
+    press('y', { metaKey: true }, area);
+    expect(redo).toHaveBeenCalledOnce();
     press('z', { ctrlKey: true }, byId('query-input'));
     expect(left().getValue()).toBe('[2]');
   });

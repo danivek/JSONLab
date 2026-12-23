@@ -59,7 +59,7 @@ test('keeps the cursor and the undo steps when it formats automatically', async 
 test('formats the schema after an edit restarts the JSON worker', async ({ page }) => {
   await open(page);
   await mode(page, 'schema');
-  await page.waitForFunction(() => window.App.schemaManager?.schemaEditorsInitialized);
+  await expect(page.locator('.btn-schema-generate')).toBeVisible();
   await page.locator('#schema-jsonschema-container .btn-autoformat').click();
   const schemaEditor = (action, value) =>
     page.evaluate(([a, v]) => window.App.schemaManager.schemaEditor[a](v), [action, value]);
@@ -192,6 +192,87 @@ test('works offline after the first visit', async ({ page, context }) => {
   await open(page);
   await setText(page, '{"a":1}');
   await expect(left(page).locator('.status-validation')).toHaveText('Valid JSON');
+  const hasIcons = () => document.fonts.load('16px codicon').then((fonts) => fonts.length > 0);
+  expect(await page.evaluate(hasIcons)).toBe(true);
+});
+
+test('undoes toolbar actions from the text and from the toolbar', async ({ page }) => {
+  await open(page);
+  await setText(page, '{"b":1,"a":2}');
+  await left(page).locator('.btn-sort').click();
+  await left(page).locator('.view-lines').click();
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await text(page)).toBe('{"b":1,"a":2}');
+  await left(page).locator('.btn-redo').click();
+  expect(await text(page)).toBe('{\n  "a": 2,\n  "b": 1\n}');
+  await left(page).locator('.btn-undo').click();
+  expect(await text(page)).toBe('{"b":1,"a":2}');
+  await expect(left(page).locator('.btn-redo')).toBeEnabled();
+});
+
+test('lets the user type a number slowly with autoformat', async ({ page }) => {
+  await open(page);
+  await left(page).locator('.btn-autoformat').click();
+  await type(page, '#editor-wrapper-left', '{"a":1');
+  await expect.poll(() => text(page)).toBe('{\n  "a": 1\n}');
+  await page.keyboard.type('23');
+  expect(await json(page)).toEqual({ a: 123 });
+});
+
+test('keeps the cursor visible when autoformat makes the text longer', async ({ page }) => {
+  await open(page);
+  await left(page).locator('.btn-autoformat').click();
+  const row = (n) => `{"id":${n},"a":1,"b":2,"c":3,"d":4}`;
+  await setText(page, `[\n${Array.from({ length: 300 }, (_, n) => row(n)).join(',\n')}\n]`);
+  await page.evaluate(() => {
+    const { editor } = window.App.editors[0];
+    editor.setPosition({ lineNumber: 20, column: 1 });
+    editor.focus();
+  });
+  await expect.poll(() => text(page)).toContain('\n    "id": 0,');
+  const isVisible = () => {
+    const { editor } = window.App.editors[0];
+    const { lineNumber } = editor.getPosition();
+    return lineNumber === 128 && editor.getVisibleRanges().some((r) => r.startLineNumber <= lineNumber && lineNumber <= r.endLineNumber);
+  };
+  await expect.poll(() => page.evaluate(isVisible)).toBe(true); // the scroll is smooth
+});
+
+test('keeps all toolbar buttons inside narrow panes', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await open(page);
+  await mode(page, 'split');
+  for (const pane of [left(page), page.locator('#editor-wrapper-right')]) {
+    const { x, width } = await pane.boundingBox();
+    const button = await pane.locator('.btn-clear').boundingBox();
+    expect(button.x + button.width).toBeLessThanOrEqual(x + width);
+  }
+});
+
+test('opens one pair of schema editors after a double click', async ({ page }) => {
+  await open(page);
+  await page.locator('#btn-mode-schema').dblclick();
+  await expect(page.locator('.btn-schema-generate')).toBeVisible();
+  await expect(page.locator('#schema-panel .editor-instance')).toHaveCount(2);
+});
+
+test('opens Compare again without an error', async ({ page }) => {
+  const errors = [];
+  page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+  page.on('pageerror', (error) => errors.push(error.message));
+  await open(page);
+  for (const name of ['compare', 'normal', 'compare']) await mode(page, name);
+  await expect(page.locator('#diff-summary')).toContainText('No differences');
+  expect(errors).toEqual([]);
+});
+
+test('loads a share link in an open tab, and asks first', async ({ page }) => {
+  await open(page);
+  await setText(page, '{"own":1}');
+  const link = shareLink({ m: 'normal', l: { c: '{"shared":1}', m: 'text' } });
+  await page.evaluate((hash) => (window.location.hash = hash), link.slice(1));
+  await page.locator('#confirm-ok').click();
+  await expect.poll(() => json(page)).toEqual({ shared: 1 });
 });
 
 // The numbers are the same as in the unit tests.

@@ -35,6 +35,7 @@ class TreeView {
         try {
           this.data = JsonUtils.parse(jsonContent);
         } catch (e) {
+          this.data = null; // or "Expand All" would show the previous document again
           this.container.innerHTML = `<p class="error" style="color: var(--color-error);">Invalid JSON: ${DomUtils.escapeHtml(e.message)}</p>`;
           return;
         }
@@ -44,7 +45,10 @@ class TreeView {
     }
 
     if (this.data === null || this.data === undefined) {
-      this.container.innerHTML = '<p class="table-placeholder">No data to display</p>';
+      // Without new content, keep the message that is there
+      if (jsonContent !== undefined || !this.container.innerHTML) {
+        this.container.innerHTML = '<p class="table-placeholder">No data to display</p>';
+      }
       return;
     }
 

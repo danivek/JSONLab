@@ -28,6 +28,8 @@ describe('CompareController diff', () => {
   it('reuses the editors and disposes the old models', () => {
     controller.init();
     const old = models();
+    // Monaco logs an error when it loses a model that it shows
+    old.original.dispose.mockImplementation(() => expect(models()).not.toBe(old));
     app.editors[0].setValue('{"a":2}');
     controller.init();
     expect(monaco.editor.createDiffEditor).toHaveBeenCalledOnce();
@@ -87,6 +89,15 @@ describe('CompareController patch editor', () => {
     const { length } = app.editors[1].setValue.mock.calls;
     controller.patchEditor.setValue('[{"op":"add","path":"/b","value":5} ]');
     expect(app.editors[1].setValue).toHaveBeenCalledTimes(length);
+  });
+
+  it('keeps large numbers in the patch and in the patched text', () => {
+    app.editors = [fakeEditor('{"id":12345678901234567890}'), fakeEditor('{"id":12345678901234567891}')];
+    controller.init();
+    controller.updateDiffSummary();
+    expect(controller.patchEditor.getValue()).toContain('"value": 12345678901234567891');
+    controller.patchEditor.setValue('[{"op":"add","path":"/n","value":98765432109876543210}]');
+    expect(app.editors[1].getValue()).toBe('{\n  "id": 12345678901234567890,\n  "n": 98765432109876543210\n}');
   });
 
   it('ignores an incomplete patch and accepts empty editors', () => {

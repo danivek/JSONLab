@@ -86,6 +86,15 @@ describe('JsonEditor primary toolbar', () => {
     expect(editor.getValue()).toBe('[0]');
   });
 
+  it.each([
+    ['[1]', ['/report.csv', 'json'], [1]],
+    ['[1]', ['/data.json', 'old.csv'], [1]],
+    ['a\n1', ['/export', 'report.csv', 'abc'], [{ a: 1 }]],
+  ])('selects the format of %j from %j', (content, names, expected) => {
+    editor.handleImportContent(content, ...names);
+    expect(JSON.parse(editor.getValue())).toEqual(expected);
+  });
+
   it('loads text that is not JSON as is', () => {
     editor.handleImportContent('{oops', 'd.json');
     expect(editor.getValue()).toBe('{oops');
@@ -239,30 +248,76 @@ describe('JsonEditor content changes', () => {
     expect(toast()).toBe('Autoformat enabled');
 
     fakeTimers();
+    const format = vi.spyOn(editor, 'autoFormat');
+    const wait = () => vi.advanceTimersByTime(800);
     editor.setValue('{bad');
-    vi.advanceTimersByTime(800);
-    expect(editor.editor.executeEdits).not.toHaveBeenCalled();
+    wait();
+    expect(format).not.toHaveBeenCalled();
     editor.setValue('{"a":2}');
-    vi.advanceTimersByTime(800);
+    wait();
     expect(editor.getValue()).toBe('{\n  "a": 2\n}');
-    expect(editor.history.at(-1)).toBe('{\n  "a": 2\n}');
     const save = vi.spyOn(StorageUtils, 'saveToIndexedDB');
     vi.advanceTimersByTime(500);
     expect(save.mock.lastCall[1]).toBe('{\n  "a": 2\n}');
+    expect(format).toHaveBeenCalledOnce();
 
+    // An undo or a redo is not a reason to format
+    editor.undo();
+    wait();
+    expect(editor.getValue()).toBe('{"a":2}');
+    editor.redo();
     editor.setValue('{"a":3}');
     editor.setValue('{"a":3');
-    vi.advanceTimersByTime(800);
-    expect(editor.editor.executeEdits).toHaveBeenCalledOnce();
+    wait();
+    expect(format).toHaveBeenCalledOnce();
 
-    // Formatted text needs no change, and the next edit is a normal undo step
+    // Formatted text needs no change
     editor.setValue('{\n  "a": 4\n}');
-    vi.advanceTimersByTime(800);
-    expect(editor.editor.executeEdits).toHaveBeenCalledOnce();
-    expect(editor.history.slice(-2)).toEqual(['{"a":3', '{\n  "a": 4\n}']);
+    editor.editor.executeEdits.mockClear();
+    wait();
+    expect(format).toHaveBeenCalledTimes(2);
+    expect(editor.editor.executeEdits).not.toHaveBeenCalled();
 
+    editor.setValue('{"a":5}');
     editor.toggleAutoFormat();
     expect(toast()).toBe('Autoformat disabled');
+    wait();
+    expect(editor.getValue()).toBe('{"a":5}');
+  });
+
+  it('keeps the cursor visible when autoformat moves it, but does not scroll to a hidden cursor', () => {
+    const { revealPositionInCenterIfOutsideViewport: reveal, getScrollTop } = editor.editor;
+    editor.setValue('{"a":1}');
+    editor.autoFormat();
+    expect(reveal).toHaveBeenCalledOnce();
+    editor.setValue('{"a":1}');
+    getScrollTop.mockReturnValue(1000);
+    editor.autoFormat();
+    expect(reveal).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the cursor next to a value when autoformat adds a line end', () => {
+    editor.setValue('{"a":1}');
+    editor.editor.setPosition({ lineNumber: 1, column: 7 });
+    editor.autoFormat();
+    expect(editor.editor.getPosition()).toEqual({ lineNumber: 2, column: 9 });
+  });
+
+  it('replaces only the changed part, and never half of an emoji', () => {
+    const edits = () => editor.editor.executeEdits.mock.lastCall[1];
+    editor.setValue('["ab😀c"]');
+    editor.setValue('["ab😁c"]');
+    expect(edits()[0].text).toBe('😁');
+    // U+1F600 and U+1FA00 have the same second half
+    editor.setValue('["ab\u{1F600}c"]');
+    editor.setValue('["ab\u{1FA00}c"]');
+    expect(edits()[0].text).toBe('\u{1FA00}');
+    expect(editor.getValue()).toBe('["ab\u{1FA00}c"]');
+    editor.setValue('[1,\r\n2]');
+    expect(editor.getValue()).toBe('[1,\n2]');
+    editor.editor.executeEdits.mockClear();
+    editor.setValue('[1,\n2]');
+    expect(editor.editor.executeEdits).not.toHaveBeenCalled();
   });
 });
 
@@ -308,13 +363,17 @@ describe('JsonEditor actions', () => {
     editor.setValue('[3]');
     editor.redo();
     expect(editor.getValue()).toBe('[3]');
-    expect(editor.history).toEqual(['{}', '[1]', '[3]']);
   });
 
-  it('limits the history', () => {
-    for (let i = 0; i < 60; i++) editor.setValue(`[${i}]`);
-    expect(editor.history).toHaveLength(50);
-    expect(editor.history.at(-1)).toBe('[59]');
+  it('shows the undone content in the tree and updates the buttons', () => {
+    const enabled = () => ['.btn-undo', '.btn-redo'].map((selector) => !button(selector).disabled);
+    expect(enabled()).toEqual([false, false]);
+    editor.setValue('{"a":1}');
+    editor.switchMode('tree');
+    editor.setValue('{"b":1}');
+    editor.undo();
+    expect(button('.tree-container').textContent).toContain('a: 1');
+    expect(enabled()).toEqual([true, true]);
   });
 
   it('copies as JSON and as YAML', async () => {

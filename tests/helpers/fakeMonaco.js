@@ -20,6 +20,14 @@ function createModel(initialValue = '') {
   const change = new Emitter();
   const uri = `inmemory://model/${++modelCount}`;
   let value = initialValue;
+  let past = [];
+  let future = [];
+  const step = (from, to, event) => {
+    if (from.length === 0) return;
+    to.push(value);
+    value = from.pop();
+    change.fire({ isUndoing: false, isRedoing: false, ...event });
+  };
   return {
     uri: { toString: () => uri },
     getValue: () => value,
@@ -27,8 +35,21 @@ function createModel(initialValue = '') {
       // Same behavior as the real text model
       if (next === null || next === undefined) throw new Error('Illegal argument');
       value = next;
-      change.fire();
+      [past, future] = [[], []];
+      change.fire({ isUndoing: false, isRedoing: false });
     },
+    // Test helper: an edit is an undo step, but setValue is not
+    edit(next) {
+      past.push(value);
+      future = [];
+      value = next;
+      change.fire({ isUndoing: false, isRedoing: false });
+    },
+    undo: () => step(past, future, { isUndoing: true }),
+    redo: () => step(future, past, { isRedoing: true }),
+    canUndo: () => past.length > 0,
+    canRedo: () => future.length > 0,
+    setEOL: vi.fn(),
     getOffsetAt: ({ lineNumber, column }) =>
       value
         .split('\n')
@@ -47,10 +68,8 @@ function createEditor(container, options = {}) {
   const model = createModel(options.value);
   const focus = new Emitter();
   const cursor = new Emitter();
-  const formatDocument = vi.fn(async () => {
-    const formatted = JSON.stringify(JSON.parse(model.getValue()), null, 2);
-    if (formatted !== model.getValue()) model.setValue(formatted);
-  });
+  const formatDocument = vi.fn();
+  let position = { lineNumber: 1, column: 1 };
   return {
     getModel: () => model,
     getValue: () => model.getValue(),
@@ -63,18 +82,29 @@ function createEditor(container, options = {}) {
       let end = 0;
       let result = '';
       for (const { range, text: added } of edits) {
-        const from = { lineNumber: range.startLineNumber, column: range.startColumn };
-        const to = { lineNumber: range.endLineNumber, column: range.endColumn };
-        result += text.slice(end, model.getOffsetAt(from)) + added;
-        end = model.getOffsetAt(to);
+        result += text.slice(end, model.getOffsetAt(range.start)) + added;
+        end = model.getOffsetAt(range.end);
       }
-      model.setValue(result + text.slice(end));
+      model.edit(result + text.slice(end));
     }),
     getAction: vi.fn(() => ({ run: formatDocument })),
     trigger: vi.fn(),
     layout: vi.fn(),
     focus: vi.fn(),
-    setPosition: vi.fn(),
+    getPosition: () => position,
+    setPosition: vi.fn((next) => {
+      position = next;
+    }),
+    getSelection: () => ({ getSelectionStart: () => position, getPosition: () => position }),
+    setSelection: vi.fn(({ cursor }) => {
+      position = cursor;
+    }),
+    pushUndoStop: vi.fn(),
+    getTopForPosition: (lineNumber) => (lineNumber - 1) * 20,
+    getScrollTop: vi.fn(() => 0),
+    setScrollTop: vi.fn(),
+    getLayoutInfo: () => ({ height: 400 }),
+    revealPositionInCenterIfOutsideViewport: vi.fn(),
     revealLineInCenter: vi.fn(),
     hasWidgetFocus: vi.fn(() => false),
     // Test helpers
@@ -102,7 +132,10 @@ function createDiffEditor() {
 export function createFakeMonaco() {
   const markers = new Emitter();
   return {
+    Range: { fromPositions: (start, end) => ({ start, end }) },
+    Selection: { fromPositions: (anchor, cursor) => ({ anchor, cursor }) },
     editor: {
+      EndOfLineSequence: { LF: 0 },
       defineTheme: vi.fn(),
       setTheme: vi.fn(),
       create: vi.fn(createEditor),

@@ -37,10 +37,15 @@ describe('CsvUtils', () => {
   );
 
   it.each([['1.50', 1.5], ['-0.5', -0.5], ['1700000000000000', 1700000000000000], ['0x10', '0x10'], ['1e5', 100000], ['-2.5E-3', -0.0025],
-    ['.5', 0.5], ['1e400', '1e400'], ['+33612345678', '+33612345678'], ['.', '.'], ['e5', 'e5']])(
+    ['.5', 0.5], ['1.500000000000000000', 1.5], ['5.884401258431454e-06', 5.884401258431454e-6], ['+33612345678', '+33612345678'], ['.', '.'], ['e5', 'e5']])(
     'reads %s',
     (text, value) => expect(CsvUtils.parseValue(text)).toBe(value)
   );
+
+  it('keeps the decimals that JavaScript rounds as numbers', () => {
+    const rows = CsvUtils.csvToJson('a,b\n.12345678901234567890,1e400');
+    expect(JSON.stringify(rows)).toBe('[{"a":0.12345678901234567890,"b":1e400}]');
+  });
 
   describe('fixed bugs', () => {
     it('#6 keeps leading zeros', () => {

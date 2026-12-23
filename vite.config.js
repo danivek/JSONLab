@@ -67,6 +67,8 @@ export default defineConfig({
         // Monaco and its workers can be several MB — exclude from precache,
         // they will be cached at runtime on first use instead.
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        // ttf: the icons of Monaco
+        globPatterns: ['**/*.{js,css,html,ttf}'],
       },
     }),
   ],

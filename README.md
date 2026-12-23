@@ -101,6 +101,8 @@ Standard Monaco editor shortcuts (find, replace, multi-cursor, etc.) are also av
 
 JSONLab is installable as a **Progressive Web App** on desktop and mobile. Click the install button in your browser's address bar (or use the browser menu) to add it to your home screen or taskbar. Once installed, it runs as a standalone app with offline support via a service worker.
 
+JSONLab needs a recent browser: Safari 16.4 or later, or a Chrome, Edge, or Firefox version of the same period (2023).
+
 ## 🚀 Getting Started (Developer)
 
 ### Development
