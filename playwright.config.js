@@ -18,7 +18,8 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'npm run build && npm run preview -- --port 4317 --strictPort',
+    // The CI builds before the tests, and then deploys the tested files
+    command: `${process.env.CI ? '' : 'npm run build && '}npm run preview -- --port 4317 --strictPort`,
     url,
     reuseExistingServer: false,
   },

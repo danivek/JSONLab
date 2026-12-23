@@ -33,7 +33,7 @@ const DiffUtils = {
     // Different types, or different primitives (JSON text also compares raw numbers)
     if (
       type !== JsonUtils.getType(obj2) ||
-      (!isContainer && JSON.stringify(obj1) !== JSON.stringify(obj2))
+      (!isContainer && obj1 !== obj2 && JSON.stringify(obj1) !== JSON.stringify(obj2))
     ) {
       diffs.push({ type: 'modified', path, oldValue: obj1, newValue: obj2 });
       return;

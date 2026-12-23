@@ -205,27 +205,13 @@ export default class JsonEditor {
     try {
       const model = this.editor.getModel();
       const pathArray = JsonUtils.getPathAtOffset(model.getValue(), model.getOffsetAt(e.position));
-      this.updatePathDisplay(pathArray ? this.getJsPath(pathArray) : '', pathArray ? this.getJsonPointer(pathArray) : '');
+      this.updatePathDisplay(
+        pathArray ? JsonUtils.getJsPath(pathArray).replace(/^\./, '') : '',
+        pathArray ? JsonUtils.getJsonPointer(pathArray) : ''
+      );
     } catch {
       this.updatePathDisplay('', '');
     }
-  }
-
-  getJsPath(pathArray) {
-    return pathArray
-      .map((key) =>
-        typeof key === 'number' || /^\d+$/.test(key)
-          ? `[${key}]`
-          : /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key)
-            ? `.${key}`
-            : `["${String(key).replace(/"/g, '\\"')}"]`
-      )
-      .join('')
-      .replace(/^\./, '');
-  }
-
-  getJsonPointer(pathArray) {
-    return pathArray.map(key => '/' + String(key).replace(/~/g, '~0').replace(/\//g, '~1')).join('');
   }
 
   updatePathDisplay(jsPath, jsonPointer) {
@@ -287,27 +273,41 @@ export default class JsonEditor {
   }
 
   onContentChange() {
-    if (this.isFormatting) return;
-    this.saveToHistory();
+    // The formatted text replaces the typed text: it is not a new undo step
+    if (this.isFormatting) this.history[this.historyIndex] = this.getValue();
+    else this.saveToHistory();
     this.updateStatusBar();
-
     this.scheduleSave();
+    if (this.isFormatting) return;
 
     clearTimeout(this.autoFormatTimer);
     if (this.autoFormatEnabled && this.mode === 'text' && this.editor) {
       if (JsonUtils.validate(this.getValue()).valid) {
-        this.autoFormatTimer = setTimeout(() => {
-          this.isFormatting = true;
-          this.editor.getAction('editor.action.formatDocument').run().finally(() => {
-            this.isFormatting = false;
-            // The formatted text replaces the typed text: it is not a new undo step
-            this.history[this.historyIndex] = this.getValue();
-            this.updateStatusBar();
-            this.scheduleSave();
-          });
-        }, 800);
+        this.autoFormatTimer = setTimeout(() => this.autoFormat(), 800);
       }
     }
+  }
+
+  /** Not the Monaco format action: it needs the JSON worker, which can stop before it answers */
+  autoFormat() {
+    const model = this.editor.getModel();
+    const edits = JsonUtils.getFormatEdits(model.getValue()).map(({ start, end, text }) => {
+      const from = model.getPositionAt(start);
+      const to = model.getPositionAt(end);
+      return {
+        range: {
+          startLineNumber: from.lineNumber,
+          startColumn: from.column,
+          endLineNumber: to.lineNumber,
+          endColumn: to.column,
+        },
+        text,
+      };
+    });
+    if (edits.length === 0) return;
+    this.isFormatting = true;
+    this.editor.executeEdits('autoformat', edits);
+    this.isFormatting = false;
   }
 
   /** Debounce IndexedDB writes to avoid excessive I/O on every keystroke */
@@ -399,11 +399,8 @@ export default class JsonEditor {
   }
 
   async copyAsYaml() {
-    if (!window.JsonUtils) return;
     try {
-      const parsed = JsonUtils.parse(this.getValue());
-      const yamlStr = JsonUtils.toYaml(parsed);
-      await navigator.clipboard.writeText(yamlStr);
+      await navigator.clipboard.writeText(JsonUtils.toYaml(JsonUtils.parse(this.getValue())));
       App.showToast('Copied as YAML to clipboard', 'success');
     } catch (e) {
       App.showToast('Failed to convert to YAML: ' + e.message, 'error');
@@ -411,8 +408,7 @@ export default class JsonEditor {
   }
 
   async confirmClear() {
-    const content = this.getValue().trim();
-    if (!content || content === '{}' || content === '[]') { this.clear(); return; }
+    if (JsonUtils.isBlank(this.getValue())) { this.clear(); return; }
     if (await Modal.confirm('Are you sure you want to clear the editor? This action cannot be undone.', 'Clear Editor')) this.clear();
   }
 

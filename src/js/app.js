@@ -307,18 +307,22 @@ const App = {
   },
 
   /**
+   * Contents that a shared state writes, by editor id
+   */
+  sharedContents({ m, s, l, r }) {
+    if (m === 'schema' && s) {
+      return { 'schema-payload': s.p || '{}', 'schema-jsonschema': s.s || '{}' };
+    }
+    return { ...(l && { left: l.c || '{}' }), ...(r && { right: r.c || '{}' }) };
+  },
+
+  /**
    * Ask before a shared workspace replaces content that the user saved
    */
   async confirmReplace(state) {
-    const shared =
-      state.m === 'schema'
-        ? { 'schema-payload': state.s?.p, 'schema-jsonschema': state.s?.s }
-        : { left: state.l?.c, right: state.r?.c };
-    const disposable = ['', '{}', '[]', TextEditor.getDefaultJson()];
-
-    for (const [id, content] of Object.entries(shared)) {
+    for (const [id, content] of Object.entries(this.sharedContents(state))) {
       const saved = await StorageUtils.loadFromIndexedDB(StorageUtils.KEYS.WORKSPACE_CONTENT + id, '');
-      if (content !== undefined && saved !== content && !disposable.includes(saved.trim())) {
+      if (saved !== content && !JsonUtils.isBlank(saved) && saved.trim() !== TextEditor.getDefaultJson()) {
         return Modal.confirm(
           'This link replaces the content of your editors. Do you want to continue?',
           'Load shared workspace'
@@ -334,7 +338,10 @@ const App = {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const content = await response.text();
       const editor = target || this.activeEditor || this.editors[0];
-      editor.handleImportContent(content, new URL(url, window.location.href).pathname);
+      // Some URLs name the file in the query: /export?file=report.csv
+      const { pathname, search } = new URL(url, window.location.href);
+      const fileName = [pathname, search].find((part) => /\.(csv|ya?ml)$/i.test(part)) ?? pathname;
+      editor.handleImportContent(content, fileName);
     } catch (e) {
       this.showToast('Failed to load URL: ' + e.message, 'error');
     }
@@ -370,22 +377,23 @@ const App = {
 
   async loadWorkspaceState(state) {
     if (!state) return;
+    const contents = this.sharedContents(state);
 
     if (state.m === 'schema' && state.s) {
       // This mode creates its editors when it opens
       await this.switchGlobalMode('schema');
-      this.schemaManager.payloadEditor?.setValue(state.s.p || '{}');
-      this.schemaManager.schemaEditor?.setValue(state.s.s || '{}');
+      this.schemaManager.payloadEditor?.setValue(contents['schema-payload']);
+      this.schemaManager.schemaEditor?.setValue(contents['schema-jsonschema']);
       return;
     }
 
     // Fill the editors first: the other modes copy their content when they open
     if (state.l) {
-      this.editors[0].setValue(state.l.c || '{}');
+      this.editors[0].setValue(contents.left);
       if (state.l.m) this.editors[0].switchMode(state.l.m);
     }
     if (state.r) {
-      this.editors[1].setValue(state.r.c || '{}');
+      this.editors[1].setValue(contents.right);
       if (state.r.m) this.editors[1].switchMode(state.r.m);
     }
     if (state.q) {

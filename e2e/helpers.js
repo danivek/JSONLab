@@ -24,6 +24,10 @@ export async function type(page, container, value) {
   await page.keyboard.type(value);
 }
 
+/** Content that the app saved: it writes with a delay */
+export const saved = (page) =>
+  page.evaluate(() => StorageUtils.loadFromIndexedDB(StorageUtils.KEYS.WORKSPACE_CONTENT + 'left'));
+
 export const left = (page) => page.locator('#editor-wrapper-left');
 export const mode = (page, name) => page.locator(`#btn-mode-${name}`).click();
 export const toast = (page) => page.locator('.toast');

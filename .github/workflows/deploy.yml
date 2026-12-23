@@ -41,10 +41,10 @@ jobs:
         run: npm run lint
       - name: Unit tests
         run: npm run test:coverage
-      - name: Browser tests
-        run: npm run test:e2e
       - name: Build
         run: npm run build
+      - name: Browser tests
+        run: npm run test:e2e
       - name: Setup Pages
         uses: actions/configure-pages@v4
       - name: Upload artifact

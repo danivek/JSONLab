@@ -26,6 +26,11 @@ import * as jsyaml from 'js-yaml';
 
 // The JSON language exports its settings, but does not add them to the Monaco API
 window.monaco = { ...monaco, languages: { ...monaco.languages, json: { jsonDefaults } } };
+// Ctrl/Cmd+D toggles the theme: Monaco must not use it to select the next match
+monaco.editor.addKeybindingRule({
+  keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyD,
+  command: null,
+});
 window.lucide = { createIcons: (opts = {}) => createIcons({ icons, ...opts }) };
 window.JSONRepair = { jsonrepair };
 window.jmespath = jmespath;

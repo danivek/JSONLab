@@ -76,7 +76,7 @@ describe('QueryController', () => {
     controller.runQuery();
     expect(JSON.parse(output())).toEqual([1]);
     controller.queryOutputEditor.setValue('old');
-    window.QueryUtils = undefined;
+    vi.stubGlobal('QueryUtils', undefined);
     controller.runQuery();
     expect(output()).toBe('old');
   });

@@ -40,21 +40,27 @@ const SchemaUtils = {
         if (type === "object") {
             // Mark all inferred properties as required by default, user can edit
             const required = Object.keys(data);
-            const schema = {
-                type: "object",
-                properties: Object.fromEntries(
-                    required.map(key => [key, this.generateSchema(data[key])])
-                )
-            };
-
-            if (required.length > 0) {
-                schema.required = required;
-            }
-
-            return schema;
+            return this._objectSchema(
+                required.map(key => [key, this.generateSchema(data[key])]),
+                required
+            );
         }
 
         return {};
+    },
+
+    _objectSchema(entries, required) {
+        return {
+            type: "object",
+            properties: Object.fromEntries(entries),
+            ...(required.length > 0 && { required })
+        };
+    },
+
+    _addToGroup(groups, key, value) {
+        const group = groups.get(key);
+        if (group) group.push(value);
+        else groups.set(key, [value]);
     },
 
     /**
@@ -64,7 +70,7 @@ const SchemaUtils = {
     _unifySchemas(schemas) {
         const byType = new Map();
         for (const schema of schemas.flatMap(s => s.anyOf ?? [s])) {
-            byType.set(schema.type, [...(byType.get(schema.type) ?? []), schema]);
+            this._addToGroup(byType, schema.type, schema);
         }
         const merged = [...byType].map(([type, group]) => this._mergeSameType(type, group));
         return merged.length > 1 ? { anyOf: merged } : merged[0];
@@ -78,22 +84,19 @@ const SchemaUtils = {
 
         if (type === "object") {
             const byKey = new Map();
-            for (const { properties } of schemas) {
+            const requiredCount = new Map();
+            for (const { properties, required = [] } of schemas) {
                 for (const [key, value] of Object.entries(properties)) {
-                    byKey.set(key, [...(byKey.get(key) ?? []), value]);
+                    this._addToGroup(byKey, key, value);
+                }
+                for (const key of required) {
+                    requiredCount.set(key, (requiredCount.get(key) ?? 0) + 1);
                 }
             }
-            const required = [...byKey.keys()].filter(key => schemas.every(s => s.required?.includes(key)));
-            const result = {
-                type,
-                properties: Object.fromEntries(
-                    [...byKey].map(([key, values]) => [key, this._unifySchemas(values)])
-                )
-            };
-            if (required.length > 0) {
-                result.required = required;
-            }
-            return result;
+            return this._objectSchema(
+                [...byKey].map(([key, values]) => [key, this._unifySchemas(values)]),
+                [...byKey.keys()].filter(key => requiredCount.get(key) === schemas.length)
+            );
         }
 
         return schemas[0];

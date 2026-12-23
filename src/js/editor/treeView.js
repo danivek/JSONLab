@@ -8,9 +8,9 @@ class TreeView {
 
   /**
    * @param {HTMLElement} container
-   * @param {JsonEditor} [editor] - Editor that shows this tree and receives its changes
+   * @param {JsonEditor} editor - Editor that shows this tree and receives its changes
    */
-  constructor(container, editor = null) {
+  constructor(container, editor) {
     this.container = container;
     this.editor = editor;
     this.data = null;
@@ -87,13 +87,11 @@ class TreeView {
     header.addEventListener('click', (e) => {
       if (e.target.classList.contains('tree-toggle')) return;
 
-      const jsPath = this.getJsPath(currentPathArray);
-      const jsonPointer = this.getJsonPointer(currentPathArray);
+      const jsPath = JsonUtils.getJsPath(currentPathArray);
+      const jsonPointer = JsonUtils.getJsonPointer(currentPathArray);
 
       // Update the status bar of the editor
-      if (this.editor) {
-        this.editor.updatePathDisplay(jsPath, jsonPointer);
-      }
+      this.editor.updatePathDisplay(jsPath, jsonPointer);
 
       // Highlight selected node
       this.container
@@ -109,8 +107,8 @@ class TreeView {
       e.preventDefault();
       e.stopPropagation();
 
-      const jsPath = this.getJsPath(currentPathArray);
-      const jsonPointer = this.getJsonPointer(currentPathArray);
+      const jsPath = JsonUtils.getJsPath(currentPathArray);
+      const jsonPointer = JsonUtils.getJsonPointer(currentPathArray);
 
       this.showContextMenu(e.clientX, e.clientY, {
         jsPath,
@@ -239,37 +237,8 @@ class TreeView {
     }
   }
 
-  getJsPath(pathArray) {
-    let path = '';
-    pathArray.forEach((key) => {
-      if (typeof key === 'number' || /^\d+$/.test(key)) {
-        path += `[${key}]`;
-      } else if (/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key)) {
-        path += `.${key}`;
-      } else {
-        path += `["${String(key).replace(/"/g, '\\"')}"]`;
-      }
-    });
-    return path;
-  }
-
-  getJsonPointer(pathArray) {
-    return pathArray
-      .map((key) => '/' + String(key).replace(/~/g, '~0').replace(/\//g, '~1'))
-      .join('');
-  }
-
   formatValue(value, type) {
-    switch (type) {
-      case 'string':
-        return `"${value}"`;
-      case 'null':
-        return 'null';
-      case 'boolean':
-        return value ? 'true' : 'false';
-      default:
-        return JSON.stringify(value);
-    }
+    return type === 'string' ? `"${value}"` : JSON.stringify(value);
   }
 
   expandAll() {
@@ -371,12 +340,8 @@ class TreeView {
     if (isContainer) {
       menu.appendChild(
         createItem('Extract (Replace content)', 'external-link', () => {
-          if (this.editor) {
-            this.editor.setValue(valueString);
-            if (window.App) App.showToast('Extracted JSON into editor', 'success');
-          } else {
-            copyToClipboard(valueString, 'Extracted content copied');
-          }
+          this.editor.setValue(valueString);
+          if (window.App) App.showToast('Extracted JSON into editor', 'success');
         })
       );
     }
@@ -441,13 +406,8 @@ class TreeView {
       delete current[lastKey];
     }
 
-    // Re-render tree
-    this.render();
-
-    // Sync with TextEditor
-    if (this.editor) {
-      this.editor.setValue(JSON.stringify(this.data, null, 2));
-    }
+    // The editor also renders the tree again
+    this.editor.setValue(JSON.stringify(this.data, null, 2));
   }
 
   clear() {

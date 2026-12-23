@@ -34,6 +34,10 @@ function createModel(initialValue = '') {
         .split('\n')
         .slice(0, lineNumber - 1)
         .reduce((total, line) => total + line.length + 1, column - 1),
+    getPositionAt(offset) {
+      const lines = value.slice(0, offset).split('\n');
+      return { lineNumber: lines.length, column: lines.at(-1).length + 1 };
+    },
     onDidChangeContent: change.on,
     dispose: vi.fn(),
   };
@@ -54,6 +58,18 @@ function createEditor(container, options = {}) {
     onDidChangeModelContent: model.onDidChangeContent,
     onDidFocusEditorWidget: focus.on,
     onDidChangeCursorPosition: cursor.on,
+    executeEdits: vi.fn((source, edits) => {
+      const text = model.getValue();
+      let end = 0;
+      let result = '';
+      for (const { range, text: added } of edits) {
+        const from = { lineNumber: range.startLineNumber, column: range.startColumn };
+        const to = { lineNumber: range.endLineNumber, column: range.endColumn };
+        result += text.slice(end, model.getOffsetAt(from)) + added;
+        end = model.getOffsetAt(to);
+      }
+      model.setValue(result + text.slice(end));
+    }),
     getAction: vi.fn(() => ({ run: formatDocument })),
     trigger: vi.fn(),
     layout: vi.fn(),
@@ -70,16 +86,12 @@ function createEditor(container, options = {}) {
 
 function createDiffEditor() {
   const update = new Emitter();
-  const original = createEditor();
-  const modified = createEditor();
   let model = null;
   return {
     getModel: () => model,
     setModel: (next) => {
       model = next;
     },
-    getOriginalEditor: () => original,
-    getModifiedEditor: () => modified,
     onDidUpdateDiff: update.on,
     layout: vi.fn(),
     // Test helper

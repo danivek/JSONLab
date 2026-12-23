@@ -70,7 +70,7 @@ describe('CompareController diff', () => {
   it('needs DiffUtils and the summary element', () => {
     controller.updateDiffSummary();
     controller.init();
-    window.DiffUtils = undefined;
+    vi.stubGlobal('DiffUtils', undefined);
     controller.updateDiffSummary();
     expect(summary()).toBe('No changes detected.');
     byId('diff-summary').remove();
@@ -101,7 +101,7 @@ describe('CompareController patch editor', () => {
 
   it('needs the patch library', () => {
     controller.init();
-    window.jsonpatch = undefined;
+    vi.stubGlobal('jsonpatch', undefined);
     controller.patchEditor.setValue('[]');
     expect(models().modified.getValue()).toBe('{"a":2}');
   });
@@ -144,7 +144,7 @@ describe('CompareController patch editor', () => {
   it('ignores the toolbar without a patch editor', () => {
     byId('diff-patch-editor').remove();
     byId('btn-patch-format').remove();
-    window.lucide = undefined;
+    vi.stubGlobal('lucide', undefined);
     controller.init();
     ['copy', 'undo', 'redo', 'clear'].forEach((name) => click(byId(`btn-patch-${name}`)));
     expect(controller.patchEditor).toBeNull();

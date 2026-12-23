@@ -178,7 +178,7 @@ const CsvUtils = {
     }
 
     // Number, but not text that a conversion would change: 00750, 0x10, large identifiers
-    if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(trimmed) && JsonUtils.isExactNumber(trimmed)) {
+    if (/^-?(0|[1-9]\d*|(?=\.))(\.\d+)?(e[+-]?\d+)?$/i.test(trimmed) && JsonUtils.isExactNumber(trimmed)) {
       return Number(trimmed);
     }
 

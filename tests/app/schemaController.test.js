@@ -41,6 +41,9 @@ describe('SchemaController', () => {
       fileMatch: [controller.payloadEditor.editor.getModel().uri.toString()],
     });
     const items = [...panel().querySelectorAll('.schema-error-item')];
+    const calls = diagnostics().mock.calls.length;
+    controller.payloadEditor.setValue('[2]');
+    expect(diagnostics()).toHaveBeenCalledTimes(calls); // each call restarts the JSON worker
     expect(items.map((item) => item.textContent.trim())).toEqual(['Line 3: Incorrect type', 'Line 4: Missing']);
 
     const { editor } = controller.payloadEditor;
@@ -82,7 +85,7 @@ describe('SchemaController', () => {
   });
 
   it('shows results without icons and ignores a missing panel', () => {
-    window.lucide = undefined;
+    vi.stubGlobal('lucide', undefined);
     controller.showSchemaErrors(null);
     expect(panel().textContent).toContain('Document is valid');
     controller.showSchemaErrors(['Problem']);
@@ -102,7 +105,7 @@ describe('SchemaController', () => {
     expect(app.showToast).toHaveBeenLastCalledWith('Schema generated!', 'success');
 
     app.showToast.mockClear();
-    window.SchemaUtils = undefined;
+    vi.stubGlobal('SchemaUtils', undefined);
     controller.generateSchema();
     expect(app.showToast).not.toHaveBeenCalled();
     controller.payloadEditor.setValue('{');
