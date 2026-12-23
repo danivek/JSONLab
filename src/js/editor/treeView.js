@@ -6,8 +6,13 @@ class TreeView {
   /** Max children to render at once before showing a "Load more" button */
   static CHUNK_SIZE = 100;
 
-  constructor(container) {
+  /**
+   * @param {HTMLElement} container
+   * @param {JsonEditor} [editor] - Editor that shows this tree and receives its changes
+   */
+  constructor(container, editor = null) {
     this.container = container;
+    this.editor = editor;
     this.data = null;
     this.expandedPaths = new Set();
     this.init();
@@ -28,9 +33,9 @@ class TreeView {
     if (jsonContent !== undefined) {
       if (typeof jsonContent === 'string') {
         try {
-          this.data = JSON.parse(jsonContent);
+          this.data = JsonUtils.parse(jsonContent);
         } catch (e) {
-          this.container.innerHTML = `<p class="error" style="color: var(--color-error);">Invalid JSON: ${e.message}</p>`;
+          this.container.innerHTML = `<p class="error" style="color: var(--color-error);">Invalid JSON: ${DomUtils.escapeHtml(e.message)}</p>`;
           return;
         }
       } else {
@@ -39,10 +44,7 @@ class TreeView {
     }
 
     if (this.data === null || this.data === undefined) {
-      // Keep placeholder if empty
-      if (!this.container.hasChildNodes()) {
-        this.container.innerHTML = '<p class="table-placeholder">No data to display</p>';
-      }
+      this.container.innerHTML = '<p class="table-placeholder">No data to display</p>';
       return;
     }
 
@@ -52,7 +54,7 @@ class TreeView {
     }
 
     this.container.innerHTML = '';
-    const tree = this.createNode(this.data, '', null);
+    const tree = this.createNode(this.data, null, null);
     this.container.appendChild(tree);
   }
 
@@ -62,8 +64,8 @@ class TreeView {
   createNode(value, key, parentPathArray) {
     // Path tracking as array of keys
     const currentPathArray = parentPathArray ? [...parentPathArray] : [];
-    if (key !== null && key !== undefined && key !== '') {
-      // Use strict check
+    // Only the root has no key: "" is a valid JSON key
+    if (key !== null) {
       currentPathArray.push(key);
     }
 
@@ -88,10 +90,9 @@ class TreeView {
       const jsPath = this.getJsPath(currentPathArray);
       const jsonPointer = this.getJsonPointer(currentPathArray);
 
-      // Notify the owning JsonEditor instance to update its status bar
-      const instance = this.getOwnerInstance();
-      if (instance && typeof instance.updatePathDisplay === 'function') {
-        instance.updatePathDisplay(jsPath, jsonPointer);
+      // Update the status bar of the editor
+      if (this.editor) {
+        this.editor.updatePathDisplay(jsPath, jsonPointer);
       }
 
       // Highlight selected node
@@ -144,10 +145,10 @@ class TreeView {
     header.appendChild(toggle);
 
     // Key
-    if (key !== null && key !== '') {
+    if (key !== null) {
       const keySpan = document.createElement('span');
       keySpan.className = 'tree-key';
-      keySpan.textContent = key;
+      keySpan.textContent = key === '' ? '""' : key;
       header.appendChild(keySpan);
 
       const separator = document.createElement('span');
@@ -253,10 +254,9 @@ class TreeView {
   }
 
   getJsonPointer(pathArray) {
-    if (!pathArray || pathArray.length === 0) return '/';
-    return (
-      '/' + pathArray.map((key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1')).join('/')
-    );
+    return pathArray
+      .map((key) => '/' + String(key).replace(/~/g, '~0').replace(/\//g, '~1'))
+      .join('');
   }
 
   formatValue(value, type) {
@@ -268,7 +268,7 @@ class TreeView {
       case 'boolean':
         return value ? 'true' : 'false';
       default:
-        return String(value);
+        return JSON.stringify(value);
     }
   }
 
@@ -338,16 +338,17 @@ class TreeView {
     // --- Menu Items ---
 
     // 1. Copy Key (if not root)
-    if (data.key !== null && data.key !== undefined && data.key !== '') {
+    if (data.key !== null) {
       menu.appendChild(
         createItem('Copy Key', 'copy', () => copyToClipboard(String(data.key), 'Key copied'))
       );
     }
 
     // 2. Copy Value / Content
+    const isContainer = typeof data.value === 'object' && !JsonUtils.isRawNumber(data.value);
     const valueString =
-      typeof data.value === 'object' ? JSON.stringify(data.value, null, 2) : String(data.value);
-    const valueLabel = typeof data.value === 'object' ? 'Copy Content (JSON)' : 'Copy Value';
+      typeof data.value === 'string' ? data.value : JSON.stringify(data.value, null, 2);
+    const valueLabel = isContainer ? 'Copy Content (JSON)' : 'Copy Value';
     menu.appendChild(
       createItem(valueLabel, 'copy', () => copyToClipboard(valueString, 'Content copied'))
     );
@@ -367,12 +368,11 @@ class TreeView {
     menu.appendChild(createDivider());
 
     // 4. Extract (Replace content with extracted JSON)
-    if (typeof data.value === 'object') {
+    if (isContainer) {
       menu.appendChild(
         createItem('Extract (Replace content)', 'external-link', () => {
-          const instance = this.getOwnerInstance();
-          if (instance) {
-            instance.setValue(valueString);
+          if (this.editor) {
+            this.editor.setValue(valueString);
             if (window.App) App.showToast('Extracted JSON into editor', 'success');
           } else {
             copyToClipboard(valueString, 'Extracted content copied');
@@ -445,22 +445,9 @@ class TreeView {
     this.render();
 
     // Sync with TextEditor
-    const instance = this.getOwnerInstance();
-    if (instance) {
-      instance.setValue(JSON.stringify(this.data, null, 2));
+    if (this.editor) {
+      this.editor.setValue(JSON.stringify(this.data, null, 2));
     }
-  }
-
-  /**
-   * Helper to find the JsonEditor instance that owns this tree view
-   */
-  getOwnerInstance() {
-    if (!window.App || !App.editors || !this.container) return null;
-
-    const editorPanel = this.container.closest('.editor-instance');
-    if (!editorPanel) return null;
-
-    return App.editors.find((e) => e.wrapper === editorPanel);
   }
 
   clear() {

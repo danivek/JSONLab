@@ -21,11 +21,11 @@ const Modal = {
       }
 
       // Close on backdrop click
-      modal.addEventListener('click', (e) => {
+      modal.onclick = (e) => {
         if (e.target === modal) {
           this.hide(modalId);
         }
-      });
+      };
 
       // Close on Escape key
       document.addEventListener('keydown', this.escapeHandler);

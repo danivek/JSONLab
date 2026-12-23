@@ -31,32 +31,20 @@ const SchemaUtils = {
             if (data.length === 0) {
                 return { type: "array" };
             }
-            // Infer type from first element for simplicity, or we could unify types
-            // A more advanced generator would merge all item schemas
-            const itemSchemas = data.map(item => this.generateSchema(item));
-            const unifiedItems = this._unifySchemas(itemSchemas);
-            
-            return { 
-                type: "array", 
-                items: unifiedItems
+            return {
+                type: "array",
+                items: this._unifySchemas(data.map(item => this.generateSchema(item)))
             };
         }
 
         if (type === "object") {
-            const properties = {};
-            const required = [];
-            
-            for (const key in data) {
-                if (Object.prototype.hasOwnProperty.call(data, key)) {
-                    properties[key] = this.generateSchema(data[key]);
-                    // Mark all inferred properties as required by default, user can edit
-                    required.push(key);
-                }
-            }
-
+            // Mark all inferred properties as required by default, user can edit
+            const required = Object.keys(data);
             const schema = {
                 type: "object",
-                properties: properties
+                properties: Object.fromEntries(
+                    required.map(key => [key, this.generateSchema(data[key])])
+                )
             };
 
             if (required.length > 0) {
@@ -70,72 +58,45 @@ const SchemaUtils = {
     },
 
     /**
-     * Unifies an array of schemas into a single schema
-     * (Basic implementation: uses the first schema, unless they differ vastly)
+     * Unifies an array of schemas into one schema that accepts everything they accept.
+     * Schemas of the same type are merged, different types go in an `anyOf`.
      */
     _unifySchemas(schemas) {
-        if (!schemas || schemas.length === 0) return {};
-        
-        // Very simplistic unification: Just return the first one's type
-        // A better approach would be to check if all types match, else use `anyOf`
-        const first = schemas[0];
-        let allSameType = true;
-        for (let i = 1; i < schemas.length; i++) {
-            if (schemas[i].type !== first.type) {
-                allSameType = false;
-                break;
-            }
+        const byType = new Map();
+        for (const schema of schemas.flatMap(s => s.anyOf ?? [s])) {
+            byType.set(schema.type, [...(byType.get(schema.type) ?? []), schema]);
+        }
+        const merged = [...byType].map(([type, group]) => this._mergeSameType(type, group));
+        return merged.length > 1 ? { anyOf: merged } : merged[0];
+    },
+
+    _mergeSameType(type, schemas) {
+        if (type === "array") {
+            const items = schemas.flatMap(s => s.items ?? []);
+            return items.length > 0 ? { type, items: this._unifySchemas(items) } : { type };
         }
 
-        if (allSameType && first.type === "object") {
-            // Unify properties
-            const mergedProperties = {};
-            const requiredCounts = {};
-            schemas.forEach(schema => {
-                if (schema.properties) {
-                    Object.keys(schema.properties).forEach(key => {
-                        if (!mergedProperties[key]) {
-                            mergedProperties[key] = [];
-                        }
-                        mergedProperties[key].push(schema.properties[key]);
-                        requiredCounts[key] = (requiredCounts[key] || 0) + 1;
-                    });
+        if (type === "object") {
+            const byKey = new Map();
+            for (const { properties } of schemas) {
+                for (const [key, value] of Object.entries(properties)) {
+                    byKey.set(key, [...(byKey.get(key) ?? []), value]);
                 }
-            });
-
-            const finalProperties = {};
-            const finalRequired = [];
-            Object.keys(mergedProperties).forEach(key => {
-                finalProperties[key] = this._unifySchemas(mergedProperties[key]);
-                if (requiredCounts[key] === schemas.length) {
-                    finalRequired.push(key);
-                }
-            });
-            
-            const result = { type: "object", properties: finalProperties };
-            if (finalRequired.length > 0) {
-                result.required = finalRequired;
+            }
+            const required = [...byKey.keys()].filter(key => schemas.every(s => s.required?.includes(key)));
+            const result = {
+                type,
+                properties: Object.fromEntries(
+                    [...byKey].map(([key, values]) => [key, this._unifySchemas(values)])
+                )
+            };
+            if (required.length > 0) {
+                result.required = required;
             }
             return result;
         }
 
-        if (allSameType) {
-            return first;
-        }
-
-        // If types differ, use anyOf
-        // deduplicate types
-        const uniqueSchemas = [];
-        const seenTypes = new Set();
-        for (const s of schemas) {
-            const stringified = JSON.stringify(s);
-            if (!seenTypes.has(stringified)) {
-                seenTypes.add(stringified);
-                uniqueSchemas.push(s);
-            }
-        }
-
-        return { anyOf: uniqueSchemas };
+        return schemas[0];
     }
 };
 

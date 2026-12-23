@@ -107,7 +107,7 @@ class EditorToolbar {
     on('.btn-undo', () => this.editor.undo());
     on('.btn-redo', () => this.editor.redo());
     on('.btn-copy', () => this.editor.copyToClipboard());
-    on('.btn-copy-yaml', () => { if (this.editor.copyAsYaml) this.editor.copyAsYaml(); });
+    on('.btn-copy-yaml', () => this.editor.copyAsYaml());
     on('.btn-clear', () => this.editor.confirmClear());
 
     // Mode tabs

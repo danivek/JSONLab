@@ -177,8 +177,8 @@ const CsvUtils = {
       return false;
     }
 
-    // Number
-    if (!isNaN(trimmed) && trimmed !== '') {
+    // Number, but not text that a conversion would change: 00750, 0x10, large identifiers
+    if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(trimmed) && JsonUtils.isExactNumber(trimmed)) {
       return Number(trimmed);
     }
 
@@ -188,7 +188,7 @@ const CsvUtils = {
       (trimmed.startsWith('[') && trimmed.endsWith(']'))
     ) {
       try {
-        return JSON.parse(trimmed);
+        return JsonUtils.parse(trimmed);
       } catch {
         // Not valid JSON, return as string
       }

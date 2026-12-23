@@ -11,7 +11,10 @@
     "generate:icons": "node scripts/generate-icons.js",
     "lint": "eslint src/",
     "lint:fix": "eslint src/ --fix",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@jsonquerylang/jsonquery": "^5.1.1",
@@ -25,15 +28,20 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
+    "fake-indexeddb": "^6.2.9",
     "globals": "^17.15.1",
+    "jsdom": "^31.3.0",
     "prettier": "^3.10.3",
     "prettier-plugin-organize-imports": "^4.3.0",
     "prettier-plugin-packagejson": "^3.1.0",
     "sharp": "^0.35.6",
     "terser": "^5.51.4",
     "vite": "^8.4.5",
-    "vite-plugin-pwa": "^2.0.0"
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
   }
 }

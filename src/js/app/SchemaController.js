@@ -5,6 +5,7 @@ export default class SchemaController {
     this.payloadEditor = null;
     this.schemaEditor = null;
     this.schemaAbortController = null;
+    this.isSchemaReadable = true;
   }
 
   async init() {
@@ -48,6 +49,12 @@ export default class SchemaController {
 
     this.schemaEditor.editor.onDidChangeModelContent(validate, null, signal);
     this.payloadEditor.editor.onDidChangeModelContent(validate, null, signal);
+
+    // The validation runs in a worker: show its result when it arrives
+    const payloadUri = this.payloadEditor.editor.getModel().uri.toString();
+    monaco.editor.onDidChangeMarkers((uris) => {
+      if (uris.some((uri) => uri.toString() === payloadUri)) this.showMarkers();
+    });
 
     // Resize handle for error panel
     const handle = document.getElementById('schema-resize-handle');
@@ -125,10 +132,12 @@ export default class SchemaController {
     try {
       schemaObj = JSON.parse(schemaVal || '{"type": "object"}');
     } catch {
+      this.isSchemaReadable = false;
       this.showSchemaErrors(['Invalid JSON Schema syntax']);
       return;
     }
 
+    this.isSchemaReadable = true;
     const modelUri = this.payloadEditor.editor.getModel().uri;
     monaco.languages.json.jsonDefaults.setDiagnosticsOptions({
       validate: true,
@@ -139,12 +148,13 @@ export default class SchemaController {
       }],
     });
 
-    // Get markers after Monaco processes them
-    clearTimeout(this.validationTimeout);
-    this.validationTimeout = setTimeout(() => {
-      const markers = monaco.editor.getModelMarkers({ resource: modelUri });
-      this.showSchemaErrors(markers);
-    }, 100);
+    this.showMarkers();
+  }
+
+  showMarkers() {
+    if (!this.isSchemaReadable) return;
+    const resource = this.payloadEditor.editor.getModel().uri;
+    this.showSchemaErrors(monaco.editor.getModelMarkers({ resource }));
   }
 
   showSchemaErrors(errors) {
@@ -169,8 +179,9 @@ export default class SchemaController {
 
         div.innerHTML = `
           <i data-lucide="${iconName}" class="schema-error-icon"></i>
-          <span>${message}</span>
+          <span></span>
         `;
+        div.querySelector('span').textContent = message;
 
         if (isMarker) {
           div.onclick = () => {
