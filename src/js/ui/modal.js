@@ -86,10 +86,14 @@ const Modal = {
   },
 
   /**
-   * Show confirm dialog
+   * Show confirm dialog. The signal closes it with the answer "no".
    */
-  confirm(message, title = 'Confirm') {
+  confirm(message, title = 'Confirm', signal = undefined) {
     return new Promise((resolve) => {
+      if (signal?.aborted) {
+        resolve(false);
+        return;
+      }
       const modal = document.createElement('div');
       modal.className = 'modal';
       modal.innerHTML = `
@@ -109,16 +113,15 @@ const Modal = {
         resolve(true);
       });
 
-      modal.querySelector('#confirm-cancel').addEventListener('click', () => {
+      const cancel = () => {
         modal.remove();
         resolve(false);
-      });
+      };
+      modal.querySelector('#confirm-cancel').addEventListener('click', cancel);
+      signal?.addEventListener('abort', cancel);
 
       modal.addEventListener('click', (e) => {
-        if (e.target === modal) {
-          modal.remove();
-          resolve(false);
-        }
+        if (e.target === modal) cancel();
       });
     });
   },

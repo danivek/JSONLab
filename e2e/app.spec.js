@@ -219,6 +219,40 @@ test('lets the user type a number slowly with autoformat', async ({ page }) => {
   expect(await json(page)).toEqual({ a: 123 });
 });
 
+test('undoes the automatic format first, then the typed text', async ({ page }) => {
+  await open(page);
+  await setText(page, '[]');
+  await left(page).locator('.btn-autoformat').click();
+  await page.evaluate(() => {
+    const { editor } = window.App.editors[0];
+    editor.setPosition({ lineNumber: 1, column: 2 });
+    editor.focus();
+  });
+  await page.keyboard.type('1,22');
+  await expect.poll(() => text(page)).toBe('[\n  1,\n  22\n]');
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await text(page)).toBe('[1,22]');
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await text(page)).toBe('[]');
+});
+
+test('keeps all cursors when it formats automatically', async ({ page }) => {
+  await open(page);
+  await left(page).locator('.btn-autoformat').click();
+  await setText(page, '[1,\n2,\n3]');
+  await page.evaluate(() => {
+    const { editor } = window.App.editors[0];
+    const cursor = (line, column) => ({
+      selectionStartLineNumber: line, selectionStartColumn: column, positionLineNumber: line, positionColumn: column,
+    });
+    editor.setSelections([cursor(1, 3), cursor(2, 2)]);
+    editor.focus();
+  });
+  await expect.poll(() => text(page)).toBe('[\n  1,\n  2,\n  3\n]');
+  await page.keyboard.type('0');
+  expect(await json(page)).toEqual([10, 20, 3]);
+});
+
 test('keeps the cursor visible when autoformat makes the text longer', async ({ page }) => {
   await open(page);
   await left(page).locator('.btn-autoformat').click();
@@ -270,9 +304,16 @@ test('loads a share link in an open tab, and asks first', async ({ page }) => {
   await open(page);
   await setText(page, '{"own":1}');
   const link = shareLink({ m: 'normal', l: { c: '{"shared":1}', m: 'text' } });
-  await page.evaluate((hash) => (window.location.hash = hash), link.slice(1));
+  const last = shareLink({ m: 'normal', l: { c: '{"shared":2}', m: 'text' } });
+  for (const url of [link, last]) {
+    await page.evaluate((hash) => (window.location.hash = hash), url.slice(1));
+    await expect(page.locator('#confirm-ok')).toBeVisible();
+    await page.waitForTimeout(300);
+  }
+  // Only the last link asks
   await page.locator('#confirm-ok').click();
-  await expect.poll(() => json(page)).toEqual({ shared: 1 });
+  await expect.poll(() => json(page)).toEqual({ shared: 2 });
+  await expect(page.locator('#confirm-ok')).toHaveCount(0);
 });
 
 // The numbers are the same as in the unit tests.

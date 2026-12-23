@@ -8,6 +8,7 @@ const App = {
   compareManager: null,
   queryManager: null,
   schemaManager: null,
+  shareAbortController: null,
 
   /**
    * Initialize the application
@@ -290,11 +291,17 @@ const App = {
 
   async handleShareHash() {
     if (window.location.hash.startsWith('#share=')) {
+      // Only the last link counts: close the question of the previous one
+      this.shareAbortController?.abort();
+      this.shareAbortController = new AbortController();
+      const { signal } = this.shareAbortController;
       try {
         const payload = window.location.hash.substring(7);
         const stateStr = await ShareUtils.decompress(payload);
         const state = JSON.parse(stateStr);
-        if (await this.confirmReplace(state)) {
+        const isAccepted = await this.confirmReplace(state, signal);
+        if (signal.aborted) return;
+        if (isAccepted) {
           await this.loadWorkspaceState(state);
           this.showToast('Shared workspace loaded!', 'success');
         } else {
@@ -320,7 +327,7 @@ const App = {
   /**
    * Ask before a shared workspace replaces content of the user
    */
-  async confirmReplace(state) {
+  async confirmReplace(state, signal) {
     const editors = [...this.editors, this.schemaManager?.payloadEditor, this.schemaManager?.schemaEditor];
     for (const [id, content] of Object.entries(this.sharedContents(state))) {
       // The storage gets a change after a delay. The schema editors do not exist before their mode opens.
@@ -330,7 +337,8 @@ const App = {
       if (current !== content && !JsonUtils.isBlank(current) && current.trim() !== TextEditor.getDefaultJson()) {
         return Modal.confirm(
           'This link replaces the content of your editors. Do you want to continue?',
-          'Load shared workspace'
+          'Load shared workspace',
+          signal
         );
       }
     }

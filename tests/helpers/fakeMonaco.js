@@ -95,8 +95,8 @@ function createEditor(container, options = {}) {
     setPosition: vi.fn((next) => {
       position = next;
     }),
-    getSelection: () => ({ getSelectionStart: () => position, getPosition: () => position }),
-    setSelection: vi.fn(({ cursor }) => {
+    getSelections: () => [{ getSelectionStart: () => position, getPosition: () => position }],
+    setSelections: vi.fn(([{ cursor }]) => {
       position = cursor;
     }),
     pushUndoStop: vi.fn(),
