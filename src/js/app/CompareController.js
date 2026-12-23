@@ -25,29 +25,6 @@ export default class CompareController {
         this.diffEditor.onDidUpdateDiff(() => {
           this.updateDiffSummary();
         });
-
-        // Sync Labels and Toolbars with Splitter
-        const syncSplitterLayout = () => {
-          const originalEl = container.querySelector('.editor.original');
-          const labelOriginal = document.getElementById('label-original');
-          const toolbarOriginal = document.getElementById('diff-original-toolbar');
-          if (originalEl && labelOriginal && toolbarOriginal) {
-            const width = originalEl.offsetWidth;
-            labelOriginal.style.width = `${width}px`;
-            labelOriginal.style.flex = 'none';
-            toolbarOriginal.style.width = `${width}px`;
-            toolbarOriginal.style.flex = 'none';
-          }
-        };
-
-        const observer = new ResizeObserver(() => syncSplitterLayout());
-        setTimeout(() => {
-          const originalEl = container.querySelector('.editor.original');
-          if (originalEl) observer.observe(originalEl);
-          syncSplitterLayout();
-        }, 100);
-
-        this.initDiffPanelToolbars();
       }
     }
 
@@ -216,65 +193,6 @@ export default class CompareController {
     if (window.lucide) lucide.createIcons();
   }
 
-  initDiffPanelToolbars() {
-    if (!this.diffEditor || !window.EditorToolbar) return;
-    this.setupDiffPanelToolbar(
-      document.getElementById('diff-original-toolbar'),
-      this.diffEditor.getOriginalEditor(),
-      'original'
-    );
-    this.setupDiffPanelToolbar(
-      document.getElementById('diff-modified-toolbar'),
-      this.diffEditor.getModifiedEditor(),
-      'modified'
-    );
-  }
-
-  setupDiffPanelToolbar(container, monacoEditor, id) {
-    if (!container || container.dataset.wired === 'true') return;
-    container.dataset.wired = 'true';
-
-    const wrapper = this.createMonacoWrapper(monacoEditor, id);
-    const toolbar = new EditorToolbar(container, wrapper);
-
-    // Hide unwanted UI elements
-    const selectorsToRemove = ['.mode-tabs-group', '.btn-expand', '.btn-compact', '.btn-autoformat'];
-    selectorsToRemove.forEach(sel => toolbar.element.querySelector(sel)?.parentElement?.remove() || toolbar.element.querySelector(sel)?.remove());
-
-    toolbar.element.querySelectorAll('.toolbar-divider').forEach((d) => {
-      if (!d.nextElementSibling || d.nextElementSibling.classList.contains('toolbar-divider')) d.remove();
-    });
-  }
-
-  createMonacoWrapper(monacoEditor, id) {
-    return {
-      id,
-      editor: monacoEditor,
-      format: () => monacoEditor.getAction('editor.action.formatDocument').run(),
-      compact: () => {
-        try {
-          const val = monacoEditor.getValue();
-          monacoEditor.setValue(JSON.stringify(JSON.parse(val)));
-        } catch {
-          this.app.showToast('Invalid JSON', 'error');
-        }
-      },
-      undo: () => monacoEditor.trigger('keyboard', 'undo', null),
-      redo: () => monacoEditor.trigger('keyboard', 'redo', null),
-      copyToClipboard: async () => {
-        await navigator.clipboard.writeText(monacoEditor.getValue());
-        this.app.showToast('Copied to clipboard', 'success');
-      },
-      confirmClear: () => monacoEditor.setValue('{}'),
-      switchMode: () => {},
-      expandAll: () => monacoEditor.trigger('anyString', 'editor.unfoldAll'),
-      collapseAll: () => monacoEditor.trigger('anyString', 'editor.foldAll'),
-      toggleAutoFormat: () => {},
-      updateUndoRedo: () => {},
-      validate: () => {},
-    };
-  }
-
   updateDiffSummary() {
     if (!this.diffEditor) return;
     const original = this.diffEditor.getModel().original.getValue();
@@ -282,8 +200,8 @@ export default class CompareController {
 
     let diffHtml = '<p>No changes detected.</p>';
     try {
-      const obj1 = JSON.parse(original);
-      const obj2 = JSON.parse(modified);
+      const obj1 = JsonUtils.parse(original);
+      const obj2 = JsonUtils.parse(modified);
       if (window.DiffUtils) {
         const diffs = DiffUtils.compare(obj1, obj2);
         diffHtml = DiffUtils.formatDiffsHtml(diffs);

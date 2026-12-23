@@ -86,32 +86,29 @@ export default class JsonEditor {
 
   importFile(file) {
     const reader = new FileReader();
-    const isCsv = file.name.endsWith('.csv');
-    const isYaml = file.name.endsWith('.yaml') || file.name.endsWith('.yml');
-    reader.onload = (e) => this.handleImportContent(e.target.result, isCsv, isYaml);
+    reader.onload = (e) => this.handleImportContent(e.target.result, file.name);
     reader.readAsText(file);
   }
 
-  handleImportContent(content, isCsv, isYaml) {
+  /**
+   * Load imported text. The extension of the file name selects the conversion.
+   */
+  handleImportContent(content, fileName) {
+    const extension = fileName.split('.').pop().toLowerCase();
+    const format = extension === 'csv' ? 'CSV' : /^ya?ml$/.test(extension) ? 'YAML' : 'JSON';
     let valueToSet = content;
-    if (isCsv && window.CsvUtils) {
-      try {
+    try {
+      if (format === 'CSV') {
         const delimiter = CsvUtils.detectDelimiter(content);
         valueToSet = JSON.stringify(CsvUtils.csvToJson(content, delimiter), null, 2);
-      } catch (e) {
-        App.showToast('CSV Error: ' + e.message, 'error');
-        return;
+      } else if (format === 'YAML') {
+        valueToSet = JSON.stringify(JsonUtils.fromYaml(content), null, 2);
+      } else {
+        try { valueToSet = JsonUtils.format(content); } catch { /* ignore format error */ }
       }
-    } else if (isYaml && window.JsonUtils) {
-      try {
-        const yamlObj = JsonUtils.fromYaml(content);
-        valueToSet = JSON.stringify(yamlObj, null, 2);
-      } catch (e) {
-        App.showToast('YAML Error: ' + e.message, 'error');
-        return;
-      }
-    } else if (window.JsonUtils) {
-      try { valueToSet = JsonUtils.format(content); } catch { /* ignore format error */ }
+    } catch (e) {
+      App.showToast(`${format} Error: ${e.message}`, 'error');
+      return;
     }
 
     this.setValue(valueToSet);
@@ -191,13 +188,8 @@ export default class JsonEditor {
       formatOnPaste: true,
       formatOnType: true,
       bracketPairColorization: { enabled: true, independentColorPoolPerBracketType: true },
-      guides: {
-        bracketPairs: 'active',
-        indentation: true,
-        highlightActiveIndentation: true,
-      },
+      guides: { bracketPairs: 'active' },
       renderLineHighlight: 'all',
-      matchBrackets: 'always',
       cursorBlinking: 'smooth',
       smoothScrolling: true,
     });
@@ -233,7 +225,7 @@ export default class JsonEditor {
   }
 
   getJsonPointer(pathArray) {
-    return pathArray.length === 0 ? '/' : '/' + pathArray.map(key => String(key).replace(/~/g, '~0').replace(/\//g, '~1')).join('/');
+    return pathArray.map(key => '/' + String(key).replace(/~/g, '~0').replace(/\//g, '~1')).join('');
   }
 
   updatePathDisplay(jsPath, jsonPointer) {
@@ -243,10 +235,15 @@ export default class JsonEditor {
 
     pathEl.innerHTML = `
       <span class="path-separator"> | </span>
-      <span class="path-display" title="Click to copy JS Path">JS: <code>${jsPath}</code></span>
+      <span class="path-display" title="Click to copy JS Path">JS: <code></code></span>
       <span class="path-separator"> | </span>
-      <span class="path-display" title="Click to copy JSONPointer">JSONPointer: <code>${jsonPointer}</code></span>
+      <span class="path-display" title="Click to copy JSONPointer">JSONPointer: <code></code></span>
     `;
+
+    // The keys come from the document: never put them in the HTML
+    const [jsCode, pointerCode] = pathEl.querySelectorAll('code');
+    jsCode.textContent = jsPath;
+    pointerCode.textContent = jsonPointer;
 
     pathEl.querySelectorAll('.path-display').forEach(el => {
       el.onclick = () => {
@@ -256,7 +253,9 @@ export default class JsonEditor {
     });
   }
 
-  switchMode(mode) {
+  switchMode(requestedMode) {
+    // The mode can come from a share link or from the storage
+    const mode = ['text', 'tree', 'table'].includes(requestedMode) ? requestedMode : 'text';
     this.mode = mode;
     StorageUtils.save(StorageUtils.KEYS.WORKSPACE_MODE + this.id, mode);
     this.toolbar?.setActiveTab?.(mode);
@@ -268,7 +267,7 @@ export default class JsonEditor {
       case 'text': this.textPanel.classList.add('active'); break;
       case 'tree':
         this.treePanel.classList.add('active');
-        if (!this.treeView) this.treeView = new TreeView(this.treePanel.querySelector('.tree-container'));
+        if (!this.treeView) this.treeView = new TreeView(this.treePanel.querySelector('.tree-container'), this);
         this.treeView.render(content);
         break;
       case 'table':
@@ -292,21 +291,31 @@ export default class JsonEditor {
     this.saveToHistory();
     this.updateStatusBar();
 
-    // Debounce IndexedDB writes to avoid excessive I/O on every keystroke
+    this.scheduleSave();
+
+    clearTimeout(this.autoFormatTimer);
+    if (this.autoFormatEnabled && this.mode === 'text' && this.editor) {
+      if (JsonUtils.validate(this.getValue()).valid) {
+        this.autoFormatTimer = setTimeout(() => {
+          this.isFormatting = true;
+          this.editor.getAction('editor.action.formatDocument').run().finally(() => {
+            this.isFormatting = false;
+            // The formatted text replaces the typed text: it is not a new undo step
+            this.history[this.historyIndex] = this.getValue();
+            this.updateStatusBar();
+            this.scheduleSave();
+          });
+        }, 800);
+      }
+    }
+  }
+
+  /** Debounce IndexedDB writes to avoid excessive I/O on every keystroke */
+  scheduleSave() {
     clearTimeout(this.saveDebounceTimer);
     this.saveDebounceTimer = setTimeout(() => {
       StorageUtils.saveToIndexedDB(StorageUtils.KEYS.WORKSPACE_CONTENT + this.id, this.getValue());
     }, 500);
-
-    if (this.autoFormatEnabled && this.mode === 'text' && this.editor) {
-      if (JsonUtils.validate(this.getValue()).valid) {
-        clearTimeout(this.autoFormatTimer);
-        this.autoFormatTimer = setTimeout(() => {
-          this.isFormatting = true;
-          this.editor.getAction('editor.action.formatDocument').run().finally(() => this.isFormatting = false);
-        }, 800);
-      }
-    }
   }
 
   updateStatusBar() {
@@ -318,7 +327,7 @@ export default class JsonEditor {
     const validation = JsonUtils.validate(content);
     const statusEl = this.statusBar.querySelector('.status-validation');
     statusEl.className = `status-validation ${validation.valid ? 'success' : 'error'}`;
-    statusEl.innerHTML = validation.valid ? 'Valid JSON' : `<span>Error: ${validation.error}</span>`;
+    statusEl.textContent = validation.valid ? 'Valid JSON' : `Error: ${validation.error}`;
 
     if (!validation.valid && window.JsonUtils) {
       try {
@@ -350,7 +359,7 @@ export default class JsonEditor {
   
   sort(descending = false) {
     try {
-      const sorted = JsonUtils.sortKeys(JSON.parse(this.getValue()), descending);
+      const sorted = JsonUtils.sortKeys(JsonUtils.parse(this.getValue()), descending);
       this.setValue(JSON.stringify(sorted, null, 2));
       App.showToast(`JSON keys sorted ${descending ? 'descending' : 'alphabetically'}`, 'success');
     } catch (e) {
@@ -392,7 +401,7 @@ export default class JsonEditor {
   async copyAsYaml() {
     if (!window.JsonUtils) return;
     try {
-      const parsed = JSON.parse(this.getValue());
+      const parsed = JsonUtils.parse(this.getValue());
       const yamlStr = JsonUtils.toYaml(parsed);
       await navigator.clipboard.writeText(yamlStr);
       App.showToast('Copied as YAML to clipboard', 'success');

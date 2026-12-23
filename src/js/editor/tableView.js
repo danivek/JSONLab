@@ -15,7 +15,7 @@ class TableView {
     if (!this.container) return;
 
     try {
-      const data = typeof jsonString === 'string' ? JSON.parse(jsonString) : jsonString;
+      const data = typeof jsonString === 'string' ? JsonUtils.parse(jsonString) : jsonString;
       this.data = data;
 
       // Check if data is suitable for table view
@@ -40,7 +40,7 @@ class TableView {
 
       this.renderTable(data);
     } catch (e) {
-      this.container.innerHTML = `<p class="error" style="color: var(--color-error);">Invalid JSON: ${e.message}</p>`;
+      this.container.innerHTML = `<p class="error" style="color: var(--color-error);">Invalid JSON: ${DomUtils.escapeHtml(e.message)}</p>`;
     }
   }
 
@@ -51,7 +51,7 @@ class TableView {
     // Get all unique keys from all objects
     const allKeys = new Set();
     data.forEach((item) => {
-      if (typeof item === 'object' && item !== null && !Array.isArray(item)) {
+      if (JsonUtils.getType(item) === 'object') {
         Object.keys(item).forEach((key) => allKeys.add(key));
       }
     });
@@ -67,7 +67,7 @@ class TableView {
     let html = '';
 
     if (title) {
-      html += `<h3 style="margin-bottom: var(--space-md); color: var(--color-text-secondary);">${title}</h3>`;
+      html += `<h3 style="margin-bottom: var(--space-md); color: var(--color-text-secondary);">${DomUtils.escapeHtml(title)}</h3>`;
     }
 
     html += '<table class="json-table">';
@@ -76,7 +76,7 @@ class TableView {
     html += '<thead><tr>';
     html += '<th>#</th>';
     keys.forEach((key) => {
-      html += `<th>${this.escapeHtml(key)}</th>`;
+      html += `<th>${DomUtils.escapeHtml(key)}</th>`;
     });
     html += '</tr></thead>';
 
@@ -87,7 +87,7 @@ class TableView {
       html += `<td>${index}</td>`;
       keys.forEach((key) => {
         const value = item && item[key];
-        html += `<td title="${this.escapeHtml(this.formatTooltip(value))}">${this.formatCell(value)}</td>`;
+        html += `<td title="${DomUtils.escapeHtml(this.formatTooltip(value))}">${this.formatCell(value)}</td>`;
       });
       html += '</tr>';
     });
@@ -123,29 +123,22 @@ class TableView {
       return '<span style="color: var(--color-text-muted);">-</span>';
     }
 
-    const type = typeof value;
+    const type = JsonUtils.getType(value);
 
     if (type === 'boolean') {
       return `<span style="color: var(--json-boolean);">${value}</span>`;
     }
     if (type === 'number') {
-      return `<span style="color: var(--json-number);">${value}</span>`;
+      return `<span style="color: var(--json-number);">${JSON.stringify(value)}</span>`;
     }
     if (type === 'string') {
-      const escaped = this.escapeHtml(value);
-      if (value.length > 50) {
-        return `<span style="color: var(--json-string);">"${escaped.substring(0, 50)}..."</span>`;
-      }
-      return `<span style="color: var(--json-string);">"${escaped}"</span>`;
+      const shown = value.length > 50 ? `${value.substring(0, 50)}...` : value;
+      return `<span style="color: var(--json-string);">"${DomUtils.escapeHtml(shown)}"</span>`;
     }
-    if (Array.isArray(value)) {
+    if (type === 'array') {
       return `<span style="color: var(--color-text-muted);">Array[${value.length}]</span>`;
     }
-    if (type === 'object') {
-      return `<span style="color: var(--color-text-muted);">Object{${Object.keys(value).length}}</span>`;
-    }
-
-    return this.escapeHtml(String(value));
+    return `<span style="color: var(--color-text-muted);">Object{${Object.keys(value).length}}</span>`;
   }
 
   /**
@@ -159,15 +152,6 @@ class TableView {
       return JSON.stringify(value, null, 2);
     }
     return String(value);
-  }
-
-  /**
-   * Escape HTML special characters
-   */
-  escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = String(str);
-    return div.innerHTML;
   }
 
   /**

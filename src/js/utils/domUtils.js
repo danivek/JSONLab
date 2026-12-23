@@ -60,6 +60,15 @@ const DomUtils = {
     });
     return el;
   },
+
+  /**
+   * Escape text for HTML content and for quoted attributes
+   */
+  escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = String(text);
+    return div.innerHTML.replace(/"/g, '&quot;');
+  },
 };
 
 window.DomUtils = DomUtils;

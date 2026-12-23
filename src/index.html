@@ -389,9 +389,6 @@
             <div class="popover-arrow"></div>
         </div>
 
-        <!-- Hidden file input -->
-        <input type="file" id="file-input" accept=".json,.csv,.txt" hidden />
-
         <!-- URL Import Modal -->
         <div id="url-modal" class="modal hidden">
             <div class="modal-content">
@@ -400,25 +397,6 @@
                 <div class="modal-actions">
                     <button id="btn-url-cancel" class="btn btn-secondary">Cancel</button>
                     <button id="btn-url-load" class="btn btn-primary">Load</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- CSV Options Modal -->
-        <div id="csv-modal" class="modal hidden">
-            <div class="modal-content">
-                <h2>CSV Options</h2>
-                <label>
-                    Delimiter:
-                    <select id="csv-delimiter">
-                        <option value=",">Comma (,)</option>
-                        <option value=";">Semicolon (;)</option>
-                        <option value="\t">Tab</option>
-                    </select>
-                </label>
-                <div class="modal-actions">
-                    <button id="btn-csv-cancel" class="btn btn-secondary">Cancel</button>
-                    <button id="btn-csv-confirm" class="btn btn-primary">Convert</button>
                 </div>
             </div>
         </div>

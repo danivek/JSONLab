@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { readFileSync } from 'fs';
 
-const svg = readFileSync('src/public/icon.svg');
+const svg = readFileSync('src/public/icons/icon.svg');
 
 await sharp(svg).resize(192, 192).png().toFile('src/public/icons/icon-192.png');
 console.log('icon-192.png done');

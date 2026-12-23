@@ -2,6 +2,7 @@
  * App - Main application controller
  */
 const App = {
+  MODES: ['normal', 'split', 'compare', 'query', 'schema'],
   editors: [],
   activeEditor: null,
   compareManager: null,
@@ -72,10 +73,10 @@ const App = {
 
   async loadInitialContent(left, right) {
     const leftSaved = await StorageUtils.loadFromIndexedDB(StorageUtils.KEYS.WORKSPACE_CONTENT + 'left');
-    if (!leftSaved) {
+    if (leftSaved === null) {
       left.setValue(TextEditor.getDefaultJson());
       const rightSaved = await StorageUtils.loadFromIndexedDB(StorageUtils.KEYS.WORKSPACE_CONTENT + 'right');
-      if (!rightSaved) right.setValue(left.getValue());
+      if (rightSaved === null) right.setValue(left.getValue());
     }
   },
 
@@ -179,17 +180,22 @@ const App = {
 
   bindKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
-      const isCmd = e.ctrlKey || e.metaKey;
-      if (isCmd && e.shiftKey && e.key === 'F') { e.preventDefault(); this.format(); }
-      if (isCmd && e.key === 'd') { e.preventDefault(); Theme.toggle(); }
-      if (isCmd && !e.shiftKey && e.key === 'z') { e.preventDefault(); this.undo(); }
-      if ((isCmd && e.shiftKey && e.key === 'z') || (isCmd && e.key === 'y')) { e.preventDefault(); this.redo(); }
+      if (!e.ctrlKey && !e.metaKey) return;
+      // Shift gives an uppercase key, except on macOS with Cmd
+      const key = e.key.toLowerCase();
+      const run = (action) => { e.preventDefault(); action(); };
+      if (e.shiftKey && key === 'f') run(() => this.format());
+      if (!e.shiftKey && key === 'd') run(() => Theme.toggle());
+
+      // Text fields have their own undo
+      if (e.target.matches?.('input, textarea')) return;
+      if (!e.shiftKey && key === 'z') run(() => this.undo());
+      if ((e.shiftKey && key === 'z') || key === 'y') run(() => this.redo());
     });
   },
 
   bindModeSwitches() {
-    const modes = ['normal', 'split', 'compare', 'query', 'schema'];
-    modes.forEach(mode => {
+    this.MODES.forEach(mode => {
       document.getElementById(`btn-mode-${mode}`)?.addEventListener('click', () => this.switchGlobalMode(mode));
     });
   },
@@ -216,7 +222,9 @@ const App = {
     });
   },
 
-  async switchGlobalMode(mode) {
+  async switchGlobalMode(requestedMode) {
+    // The mode can come from a share link or from the storage
+    const mode = this.MODES.includes(requestedMode) ? requestedMode : 'normal';
     document.querySelectorAll('.header-actions .btn').forEach((btn) => btn.classList.remove('active'));
     document.getElementById(`btn-mode-${mode}`)?.classList.add('active');
     StorageUtils.save(StorageUtils.KEYS.GLOBAL_VIEW_MODE, mode);
@@ -284,8 +292,13 @@ const App = {
       try {
         const payload = window.location.hash.substring(7);
         const stateStr = await ShareUtils.decompress(payload);
-        this.loadWorkspaceState(JSON.parse(stateStr));
-        this.showToast('Shared workspace loaded!', 'success');
+        const state = JSON.parse(stateStr);
+        if (await this.confirmReplace(state)) {
+          await this.loadWorkspaceState(state);
+          this.showToast('Shared workspace loaded!', 'success');
+        } else {
+          this.showToast('Shared workspace not loaded');
+        }
         history.replaceState(null, '', window.location.pathname + window.location.search);
       } catch {
         this.showToast('Failed to load shared workspace', 'error');
@@ -293,12 +306,35 @@ const App = {
     }
   },
 
+  /**
+   * Ask before a shared workspace replaces content that the user saved
+   */
+  async confirmReplace(state) {
+    const shared =
+      state.m === 'schema'
+        ? { 'schema-payload': state.s?.p, 'schema-jsonschema': state.s?.s }
+        : { left: state.l?.c, right: state.r?.c };
+    const disposable = ['', '{}', '[]', TextEditor.getDefaultJson()];
+
+    for (const [id, content] of Object.entries(shared)) {
+      const saved = await StorageUtils.loadFromIndexedDB(StorageUtils.KEYS.WORKSPACE_CONTENT + id, '');
+      if (content !== undefined && saved !== content && !disposable.includes(saved.trim())) {
+        return Modal.confirm(
+          'This link replaces the content of your editors. Do you want to continue?',
+          'Load shared workspace'
+        );
+      }
+    }
+    return true;
+  },
+
   async importFromUrl(url, target) {
     try {
       const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const content = await response.text();
       const editor = target || this.activeEditor || this.editors[0];
-      editor.handleImportContent(content, url.endsWith('.csv'));
+      editor.handleImportContent(content, new URL(url, window.location.href).pathname);
     } catch (e) {
       this.showToast('Failed to load URL: ' + e.message, 'error');
     }
@@ -332,32 +368,34 @@ const App = {
     return state;
   },
 
-  loadWorkspaceState(state) {
+  async loadWorkspaceState(state) {
     if (!state) return;
-    
-    if (state.m) this.switchGlobalMode(state.m);
 
     if (state.m === 'schema' && state.s) {
-      if (this.schemaManager.payloadEditor) this.schemaManager.payloadEditor.setValue(state.s.p || '{}');
-      if (this.schemaManager.schemaEditor) this.schemaManager.schemaEditor.setValue(state.s.s || '{}');
-    } else {
-      if (state.l) {
-        this.editors[0].setValue(state.l.c || '{}');
-        if (state.l.m) this.editors[0].switchMode(state.l.m);
-      }
-      if (state.r) {
-        this.editors[1].setValue(state.r.c || '{}');
-        if (state.r.m) this.editors[1].switchMode(state.r.m);
-      }
-      
-      if (state.m === 'query' && state.q) {
-        const queryInput = document.getElementById('query-input');
-        if (queryInput) queryInput.value = state.q.i || '';
-        const engineRadio = document.querySelector(`input[name="query-engine"][value="${state.q.e}"]`);
-        if (engineRadio) engineRadio.checked = true;
-        setTimeout(() => this.queryManager.runQuery(), 100);
-      }
+      // This mode creates its editors when it opens
+      await this.switchGlobalMode('schema');
+      this.schemaManager.payloadEditor?.setValue(state.s.p || '{}');
+      this.schemaManager.schemaEditor?.setValue(state.s.s || '{}');
+      return;
     }
+
+    // Fill the editors first: the other modes copy their content when they open
+    if (state.l) {
+      this.editors[0].setValue(state.l.c || '{}');
+      if (state.l.m) this.editors[0].switchMode(state.l.m);
+    }
+    if (state.r) {
+      this.editors[1].setValue(state.r.c || '{}');
+      if (state.r.m) this.editors[1].switchMode(state.r.m);
+    }
+    if (state.q) {
+      const queryInput = document.getElementById('query-input');
+      if (queryInput) queryInput.value = state.q.i || '';
+      document.getElementsByName('query-engine').forEach((radio) => {
+        radio.checked = radio.value === (state.q.e || 'jsonpath');
+      });
+    }
+    if (state.m) await this.switchGlobalMode(state.m);
   },
 };
 

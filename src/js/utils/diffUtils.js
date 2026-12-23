@@ -27,41 +27,22 @@ const DiffUtils = {
    * Recursive comparison
    */
   compareRecursive(obj1, obj2, path, diffs) {
-    // Handle null/undefined
-    if (obj1 === null || obj1 === undefined) {
-      if (obj2 !== null && obj2 !== undefined) {
-        diffs.push({ type: 'added', path, value: obj2 });
-      }
-      return;
-    }
+    const type = JsonUtils.getType(obj1);
+    const isContainer = type === 'array' || type === 'object';
 
-    if (obj2 === null || obj2 === undefined) {
-      diffs.push({ type: 'removed', path, value: obj1 });
-      return;
-    }
-
-    // Different types
-    if (typeof obj1 !== typeof obj2) {
+    // Different types, or different primitives (JSON text also compares raw numbers)
+    if (
+      type !== JsonUtils.getType(obj2) ||
+      (!isContainer && JSON.stringify(obj1) !== JSON.stringify(obj2))
+    ) {
       diffs.push({ type: 'modified', path, oldValue: obj1, newValue: obj2 });
       return;
     }
 
-    // Array vs non-array
-    if (Array.isArray(obj1) !== Array.isArray(obj2)) {
-      diffs.push({ type: 'modified', path, oldValue: obj1, newValue: obj2 });
-      return;
-    }
-
-    // Primitives
-    if (typeof obj1 !== 'object') {
-      if (obj1 !== obj2) {
-        diffs.push({ type: 'modified', path, oldValue: obj1, newValue: obj2 });
-      }
-      return;
-    }
+    if (!isContainer) return;
 
     // Arrays
-    if (Array.isArray(obj1)) {
+    if (type === 'array') {
       const maxLen = Math.max(obj1.length, obj2.length);
       for (let i = 0; i < maxLen; i++) {
         const newPath = path ? `${path}[${i}]` : `[${i}]`;
@@ -82,9 +63,9 @@ const DiffUtils = {
     for (const key of allKeys) {
       const newPath = path ? `${path}.${key}` : key;
 
-      if (!(key in obj1)) {
+      if (!Object.hasOwn(obj1, key)) {
         diffs.push({ type: 'added', path: newPath, value: obj2[key] });
-      } else if (!(key in obj2)) {
+      } else if (!Object.hasOwn(obj2, key)) {
         diffs.push({ type: 'removed', path: newPath, value: obj1[key] });
       } else {
         this.compareRecursive(obj1[key], obj2[key], newPath, diffs);
@@ -128,15 +109,15 @@ const DiffUtils = {
 
     return diffs
       .map((diff) => {
-        const path = this.escapeHtml(diff.path || '(root)');
+        const path = DomUtils.escapeHtml(diff.path || '(root)');
 
         switch (diff.type) {
           case 'added':
-            return `<div class="diff-added">+ ${path}: ${this.escapeHtml(this.formatValue(diff.value))}</div>`;
+            return `<div class="diff-added">+ ${path}: ${DomUtils.escapeHtml(this.formatValue(diff.value))}</div>`;
           case 'removed':
-            return `<div class="diff-removed">- ${path}: ${this.escapeHtml(this.formatValue(diff.value))}</div>`;
+            return `<div class="diff-removed">- ${path}: ${DomUtils.escapeHtml(this.formatValue(diff.value))}</div>`;
           case 'modified':
-            return `<div class="diff-modified">~ ${path}: <span class="diff-removed">${this.escapeHtml(this.formatValue(diff.oldValue))}</span> → <span class="diff-added">${this.escapeHtml(this.formatValue(diff.newValue))}</span></div>`;
+            return `<div class="diff-modified">~ ${path}: <span class="diff-removed">${DomUtils.escapeHtml(this.formatValue(diff.oldValue))}</span> → <span class="diff-added">${DomUtils.escapeHtml(this.formatValue(diff.newValue))}</span></div>`;
           default:
             return '';
         }
@@ -156,16 +137,6 @@ const DiffUtils = {
     }
     return String(value);
   },
-
-  /**
-   * Escape HTML special characters
-   */
-  escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
-  },
-
 };
 
 // Export for use in other modules
