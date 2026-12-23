@@ -39,7 +39,7 @@ const QueryUtils = {
           throw new Error(`Unsupported query engine: ${engine}`);
       }
     } catch (e) {
-      throw new Error(`Query error (${engine}): ${e.message}`);
+      throw new Error(`Query error (${engine}): ${e.message}`, { cause: e });
     }
   },
 };

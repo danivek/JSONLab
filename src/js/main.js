@@ -3,25 +3,26 @@
 
 // External libraries — replaces CDN script tags
 
-// Monaco: use ESM entry point to tree-shake — only editor core + JSON language
+// Monaco: use the ESM entry points to tree-shake — only the editor, its features and the JSON language
 // (avoids bundling TS/HTML/CSS workers which add ~9MB)
-import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
-import JsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
+import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
+import JsonWorker from 'monaco-editor/languages/features/json/json.worker?worker';
 self.MonacoEnvironment = {
   getWorker(_, label) {
     if (label === 'json') return new JsonWorker();
     return new EditorWorker();
   },
 };
-import * as monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import 'monaco-editor/esm/vs/language/json/monaco.contribution';
+import * as monaco from 'monaco-editor/editor';
+import 'monaco-editor/features/register.all';
+import 'monaco-editor/languages/features/json/register';
 import { createIcons, icons } from 'lucide';
 import { jsonrepair } from 'jsonrepair';
 import jmespath from 'jmespath';
 import { JSONPath } from 'jsonpath-plus';
 import { jsonquery } from '@jsonquerylang/jsonquery';
 import * as jsonpatch from 'fast-json-patch';
-import jsyaml from 'js-yaml';
+import * as jsyaml from 'js-yaml';
 
 window.monaco = monaco;
 window.lucide = { createIcons: (opts = {}) => createIcons({ icons, ...opts }) };

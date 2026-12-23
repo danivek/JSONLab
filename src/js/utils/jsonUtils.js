@@ -11,7 +11,7 @@ const JsonUtils = {
       const parsed = JSON.parse(jsonString);
       return JSON.stringify(parsed, null, spaces);
     } catch (e) {
-      throw new Error(`Format error: ${e.message}`);
+      throw new Error(`Format error: ${e.message}`, { cause: e });
     }
   },
 
@@ -23,7 +23,7 @@ const JsonUtils = {
       const parsed = JSON.parse(jsonString);
       return JSON.stringify(parsed);
     } catch (e) {
-      throw new Error(`Compact error: ${e.message}`);
+      throw new Error(`Compact error: ${e.message}`, { cause: e });
     }
   },
 
@@ -60,7 +60,7 @@ const JsonUtils = {
       // Global is exposed as JSONRepair.jsonrepair
       return JSONRepair.jsonrepair(jsonString);
     } catch (e) {
-      throw new Error(`Could not repair JSON: ${e.message}`);
+      throw new Error(`Could not repair JSON: ${e.message}`, { cause: e });
     }
   },
 
@@ -273,7 +273,9 @@ const JsonUtils = {
    */
   fromYaml(yamlString) {
     if (!window.jsyaml) throw new Error('js-yaml library not loaded');
-    return window.jsyaml.load(yamlString);
+    const { load, CORE_SCHEMA, mergeTag } = window.jsyaml;
+    // js-yaml 5 no longer merges `<<: *anchor` keys by default
+    return load(yamlString, { schema: CORE_SCHEMA.withTags(mergeTag) });
   }
 };
 

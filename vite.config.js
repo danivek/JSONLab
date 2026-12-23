@@ -8,7 +8,7 @@ export default defineConfig({
     outDir: '../dist',
     emptyOutDir: true,
     minify: 'terser',
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         entryFileNames: 'js/[name]-[hash].js',
         chunkFileNames: 'js/[name]-[hash].js',
@@ -16,8 +16,9 @@ export default defineConfig({
           if (assetInfo.names?.some((n) => /\.(css)$/.test(n))) return 'css/[name]-[hash][extname]';
           return 'assets/[name]-[hash][extname]';
         },
-        manualChunks: {
-          monaco: ['monaco-editor/esm/vs/editor/editor.api', 'monaco-editor/esm/vs/language/json/monaco.contribution'],
+        // jsonMode stays out of the group: Monaco loads it on demand
+        codeSplitting: {
+          groups: [{ name: 'monaco', test: /node_modules\/monaco-editor\/(?!.*jsonMode)/ }],
         },
       },
     },
