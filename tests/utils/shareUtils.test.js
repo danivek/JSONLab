@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 describe('ShareUtils', () => {
   it('creates a URL that decompresses to the same text', async () => {
@@ -16,8 +16,8 @@ describe('ShareUtils', () => {
   });
 
   it('reports a browser without compression streams', async () => {
-    window.CompressionStream = undefined;
-    window.DecompressionStream = undefined;
+    vi.stubGlobal('CompressionStream', undefined);
+    vi.stubGlobal('DecompressionStream', undefined);
     await expect(ShareUtils.compress('{}')).rejects.toThrow('CompressionStream is not supported');
     await expect(ShareUtils.decompress('AA')).rejects.toThrow('DecompressionStream is not supported');
   });

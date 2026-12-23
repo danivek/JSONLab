@@ -119,7 +119,7 @@ describe('App theme', () => {
     App.editors = [{ editor: null }];
     App.updateTheme();
     expect(monaco.editor.setTheme).toHaveBeenCalledOnce();
-    window.monaco = undefined;
+    vi.stubGlobal('monaco', undefined);
     expect(() => App.updateTheme()).not.toThrow();
   });
 });
@@ -234,6 +234,12 @@ describe('App URL import', () => {
       respond('<h1>Not found</h1>', { status: 404 });
       await App.importFromUrl('https://example.com/a.json');
       expect(left().getValue()).toBe('[1]');
+    });
+    it('converts a file that the query of the URL names', async () => {
+      await start({ content: { left: '[1]' } });
+      respond('a\n1');
+      await App.importFromUrl('https://example.com/export?file=report.csv');
+      expect(JSON.parse(left().getValue())).toEqual([{ a: 1 }]);
     });
     it('#10 converts YAML from a URL', async () => {
       await start({ content: { left: '[1]' } });
@@ -360,7 +366,6 @@ describe('App fixed bugs', () => {
     });
 
     it('replaces the content when the user accepts', async () => {
-      vi.spyOn(Modal, 'confirm').mockResolvedValue(true);
       await start({ content: own, state });
       expect(left().getValue()).toBe(shared.l.c);
     });
@@ -368,6 +373,15 @@ describe('App fixed bugs', () => {
     it('also protects the schema editors', async () => {
       const confirm = vi.spyOn(Modal, 'confirm').mockResolvedValue(false);
       await start({ content: { 'schema-jsonschema': '{"type":"array"}' }, state: { m: 'schema', s: { p: '1', s: '{}' } } });
+      expect(confirm).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['a schema link without schema data', { m: 'schema', l: { c: '1' } }],
+      ['an editor without content', { m: 'normal', r: {} }],
+    ])('asks for %s', async (_, incomplete) => {
+      const confirm = vi.spyOn(Modal, 'confirm').mockResolvedValue(false);
+      await start({ content: own, state: incomplete });
       expect(confirm).toHaveBeenCalledOnce();
     });
 

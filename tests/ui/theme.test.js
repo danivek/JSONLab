@@ -44,7 +44,9 @@ describe('Theme', () => {
   });
 
   it('works without the other modules and without the icon', () => {
-    window.StorageUtils = window.App = window.lucide = undefined;
+    vi.stubGlobal('StorageUtils', undefined);
+    vi.stubGlobal('App', undefined);
+    vi.stubGlobal('lucide', undefined);
     Theme.init();
     systemChange({ matches: true });
     Theme.toggle();

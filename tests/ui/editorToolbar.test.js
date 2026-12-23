@@ -64,7 +64,7 @@ describe('EditorToolbar', () => {
   });
 
   it('works without icons and with removed elements', () => {
-    window.lucide = undefined;
+    vi.stubGlobal('lucide', undefined);
     toolbar = new EditorToolbar(document.body, editor);
     expect(toolbar.addButton({ icon: 'x', title: 'R' })).toBeInstanceOf(HTMLButtonElement);
     toolbar.element.innerHTML = '';

@@ -45,12 +45,9 @@ export default class SchemaController {
   }
 
   bindEvents(signal) {
-    const validate = () => this.validatePayload();
+    this.schemaEditor.editor.onDidChangeModelContent(() => this.validatePayload(), null, signal);
 
-    this.schemaEditor.editor.onDidChangeModelContent(validate, null, signal);
-    this.payloadEditor.editor.onDidChangeModelContent(validate, null, signal);
-
-    // The validation runs in a worker: show its result when it arrives
+    // Monaco validates each payload change in a worker: show the result when it arrives
     const payloadUri = this.payloadEditor.editor.getModel().uri.toString();
     monaco.editor.onDidChangeMarkers((uris) => {
       if (uris.some((uri) => uri.toString() === payloadUri)) this.showMarkers();

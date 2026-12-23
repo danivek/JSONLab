@@ -14,6 +14,18 @@ describe('JsonUtils', () => {
     expect(JsonUtils.format('5')).toBe('5');
   });
 
+  it('formats JS paths and JSON Pointers', () => {
+    const path = ['a', 0, '1', 'b c', 'q"', 'x/y~z'];
+    expect(JsonUtils.getJsPath(path)).toBe('.a[0][1]["b c"]["q\\""]["x/y~z"]');
+    expect(JsonUtils.getJsonPointer(path)).toBe('/a/0/1/b c/q"/x~1y~0z');
+    expect(JsonUtils.getJsonPointer([])).toBe('');
+  });
+
+  it.each(['1234567890123456', '0.12345678901234567', '1e400', '-1.5E3', '1.0', '-12'])(
+    'keeps the exact value of %s',
+    (text) => expect(Number(JSON.stringify(JsonUtils.parse(text)))).toBe(Number(text))
+  );
+
   it('formats huge strings with escapes', () => {
     const text = JSON.stringify(['x\n'.repeat(4e6)]);
     expect(JsonUtils.compact(JsonUtils.format(text)) === text).toBe(true);
@@ -137,6 +149,31 @@ describe('JsonUtils', () => {
     expect(JsonUtils.fromYaml('[.inf, -.INF, .nan]')).toEqual(['.inf', '-.INF', '.nan']);
   });
 
+  it.each([
+    ['0.12345678901234567890', '0.12345678901234567890'],
+    ['-123456789012345678901.5', '-123456789012345678901.5'],
+    ['1e400', '1e400'],
+    ['+.12345678901234567890', '0.12345678901234567890'],
+    ['-.12345678901234567890', '-0.12345678901234567890'],
+    ['0012345678901234567890.e2', '12345678901234567890e2'],
+    ['+1.5', '1.5'],
+    ['9'.repeat(400), '9'.repeat(400)],
+  ])('keeps the YAML number %s', (yaml, json) => {
+    expect(JSON.stringify(JsonUtils.fromYaml(yaml))).toBe(json);
+  });
+
+  it('formats with whitespace edits only', () => {
+    const apply = (text) =>
+      JsonUtils.getFormatEdits(text).reduceRight(
+        (result, edit) => result.slice(0, edit.start) + edit.text + result.slice(edit.end),
+        text
+      );
+    for (const text of ['{"a b":[1, {"c":" x "}],\n\n"d":{}}', ' [ ] ', '5\n', '[1.0,12345678901234567890]']) {
+      expect(apply(text)).toBe(JsonUtils.format(text));
+    }
+    expect(JsonUtils.getFormatEdits('{\r\n  "a": 1\r\n}')).toEqual([]);
+  });
+
   it('refuses YAML aliases that expand to too much data', () => {
     let bomb = 'a0: &a0 [x,x,x,x,x,x,x,x,x,x]\n';
     for (let i = 1; i < 9; i++) bomb += `a${i}: &a${i} [${Array(10).fill(`*a${i - 1}`)}]\n`;
@@ -161,7 +198,7 @@ describe('JsonUtils', () => {
   });
 
   it('reports a missing YAML library', () => {
-    window.jsyaml = undefined;
+    vi.stubGlobal('jsyaml', undefined);
     expect(() => JsonUtils.toYaml({})).toThrow('js-yaml library not loaded');
     expect(() => JsonUtils.fromYaml('')).toThrow('js-yaml library not loaded');
   });

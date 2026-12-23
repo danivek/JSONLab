@@ -40,7 +40,7 @@ describe('DiffUtils', () => {
 
   it('returns an empty patch without the library', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    window.jsonpatch = undefined;
+    vi.stubGlobal('jsonpatch', undefined);
     expect(DiffUtils.generateJsonPatch({ a: 1 }, { a: 2 })).toEqual([]);
     expect(warn).toHaveBeenCalledOnce();
   });

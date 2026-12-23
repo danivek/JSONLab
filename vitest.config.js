@@ -8,6 +8,7 @@ export default defineConfig({
     include: ['tests/**/*.test.js'],
     setupFiles: ['tests/setup.js'],
     restoreMocks: true,
+    unstubGlobals: true,
     // main.test.js loads the real Monaco, which imports CSS files from node_modules.
     server: { deps: { inline: [/monaco-editor/] } },
     coverage: {

@@ -41,7 +41,6 @@ describe('StorageUtils with localStorage', () => {
     StorageUtils.save('k', 'v');
     expect(StorageUtils.load('k', 'default')).toBe('default');
     expect(logError).toHaveBeenCalledTimes(2);
-    vi.unstubAllGlobals();
   });
 });
 

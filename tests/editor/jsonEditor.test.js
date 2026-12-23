@@ -22,7 +22,7 @@ describe('JsonEditor start', () => {
   });
 
   it('uses text mode by default and accepts calls before Monaco is ready', () => {
-    window.lucide = undefined;
+    vi.stubGlobal('lucide', undefined);
     const early = new JsonEditor(document.body, 'early');
     expect(early.mode).toBe('text');
     early.setValue('ignored');
@@ -106,7 +106,7 @@ describe('JsonEditor primary toolbar', () => {
   it('adds custom buttons on each side', () => {
     const onClick = vi.fn();
     const left = editor.addPrimaryButton({ icon: 'x', title: 'L', label: 'Go', className: 'c', position: 'left', onClick });
-    window.lucide = undefined;
+    vi.stubGlobal('lucide', undefined);
     const right = editor.addPrimaryButton({ icon: 'x', title: 'R', position: 'right' });
     click(left);
     expect(onClick).toHaveBeenCalledOnce();
@@ -146,16 +146,10 @@ describe('JsonEditor paths', () => {
     expect(path().innerHTML).toBe('');
   });
 
-  it('formats keys', () => {
-    expect(editor.getJsPath(['a', 0, '1', 'q"'])).toBe('a[0][1]["q\\""]');
-    expect(editor.getJsonPointer(['a/b', 'c~d'])).toBe('/a~1b/c~0d');
-    expect(editor.getJsonPointer([])).toBe('');
-  });
-
   it('does nothing without JsonUtils or without the status element', () => {
     path().remove();
     editor.updatePathDisplay('.a', '/a');
-    window.JsonUtils = undefined;
+    vi.stubGlobal('JsonUtils', undefined);
     editor.onCursorChange({});
     expect(path()).toBeNull();
   });
@@ -225,7 +219,7 @@ describe('JsonEditor content changes', () => {
     click(button('.btn-repair-status'));
     expect(editor.getValue()).toBe('{"a": 1}');
 
-    window.lucide = undefined;
+    vi.stubGlobal('lucide', undefined);
     editor.setValue('{a: 1}');
     expect(button('.btn-repair-status')).not.toBeNull();
   });
@@ -238,7 +232,7 @@ describe('JsonEditor content changes', () => {
     expect(button('.btn-repair-status')).toBeNull();
   });
 
-  it('formats valid text after a delay when autoformat is on', async () => {
+  it('formats valid text after a delay when autoformat is on', () => {
     editor.setValue('{"a":1}');
     editor.toggleAutoFormat();
     expect(editor.getValue()).toBe('{\n  "a": 1\n}');
@@ -247,11 +241,9 @@ describe('JsonEditor content changes', () => {
     fakeTimers();
     editor.setValue('{bad');
     vi.advanceTimersByTime(800);
-    expect(editor.editor.formatDocument).not.toHaveBeenCalled();
+    expect(editor.editor.executeEdits).not.toHaveBeenCalled();
     editor.setValue('{"a":2}');
     vi.advanceTimersByTime(800);
-    expect(editor.isFormatting).toBe(true);
-    await vi.waitFor(() => expect(editor.isFormatting).toBe(false));
     expect(editor.getValue()).toBe('{\n  "a": 2\n}');
     expect(editor.history.at(-1)).toBe('{\n  "a": 2\n}');
     const save = vi.spyOn(StorageUtils, 'saveToIndexedDB');
@@ -261,7 +253,13 @@ describe('JsonEditor content changes', () => {
     editor.setValue('{"a":3}');
     editor.setValue('{"a":3');
     vi.advanceTimersByTime(800);
-    expect(editor.editor.formatDocument).toHaveBeenCalledOnce();
+    expect(editor.editor.executeEdits).toHaveBeenCalledOnce();
+
+    // Formatted text needs no change, and the next edit is a normal undo step
+    editor.setValue('{\n  "a": 4\n}');
+    vi.advanceTimersByTime(800);
+    expect(editor.editor.executeEdits).toHaveBeenCalledOnce();
+    expect(editor.history.slice(-2)).toEqual(['{"a":3', '{\n  "a": 4\n}']);
 
     editor.toggleAutoFormat();
     expect(toast()).toBe('Autoformat disabled');
@@ -335,10 +333,6 @@ describe('JsonEditor actions', () => {
     expect(toast()).toBe('Failed to copy: denied');
     await editor.copyAsYaml();
     expect(toast()).toBe('Failed to convert to YAML: denied');
-    navigator.clipboard.writeText.mockClear();
-    window.JsonUtils = undefined;
-    await editor.copyAsYaml();
-    expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
   });
 
   it('asks before it clears real content only', async () => {

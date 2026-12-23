@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import { readFile } from 'node:fs/promises';
-import { json, left, mode, open, setText, shareLink, text, toast, type } from './helpers.js';
+import { json, left, mode, open, saved, setText, shareLink, text, toast, type } from './helpers.js';
 
 test('starts without errors and shows the highlighted example', async ({ page }) => {
   const errors = [];
@@ -20,13 +20,7 @@ test('saves typed text and restores it after a reload', async ({ page }) => {
   await open(page);
   await type(page, '#editor-wrapper-left', '{"typed":true}');
   await expect.poll(() => json(page)).toEqual({ typed: true });
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        StorageUtils.loadFromIndexedDB(StorageUtils.KEYS.WORKSPACE_CONTENT + 'left')
-      )
-    )
-    .toContain('typed');
+  await expect.poll(() => saved(page)).toContain('typed');
   await open(page);
   expect(await json(page)).toEqual({ typed: true });
 });
@@ -49,6 +43,30 @@ test('formats automatically with the real Monaco formatter', async ({ page }) =>
   await left(page).locator('.btn-autoformat').click();
   await setText(page, '{"id":12345678901234567890}');
   await expect.poll(() => text(page)).toBe('{\n  "id": 12345678901234567890\n}');
+});
+
+test('keeps the cursor and the undo steps when it formats automatically', async ({ page }) => {
+  await open(page);
+  await left(page).locator('.btn-autoformat').click();
+  await type(page, '#editor-wrapper-left', '{"a":"x "}');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => text(page)).toBe('{\n  "a": "x "\n}');
+  await page.keyboard.type('y');
+  expect(await json(page)).toEqual({ a: 'x y' });
+});
+
+test('formats the schema after an edit restarts the JSON worker', async ({ page }) => {
+  await open(page);
+  await mode(page, 'schema');
+  await page.waitForFunction(() => window.App.schemaManager?.schemaEditorsInitialized);
+  await page.locator('#schema-jsonschema-container .btn-autoformat').click();
+  const schemaEditor = (action, value) =>
+    page.evaluate(([a, v]) => window.App.schemaManager.schemaEditor[a](v), [action, value]);
+  for (const type of ['object', 'array', 'string']) {
+    await schemaEditor('setValue', `{"type":"${type}"}`);
+    await expect.poll(() => schemaEditor('getValue')).toBe(`{\n  "type": "${type}"\n}`);
+  }
 });
 
 test('edits in the tree and shows the table', async ({ page }) => {
@@ -132,6 +150,14 @@ test('queries and applies the result', async ({ page }) => {
   await expect(page.locator('#query-editor-output .view-line')).toHaveCount(4);
   await page.locator('#btn-query-apply').click();
   expect(await json(page)).toEqual([1, 2]);
+});
+
+test('toggles the theme with the shortcut from the editor', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await open(page);
+  await left(page).locator('.view-lines').click();
+  await page.keyboard.press('ControlOrMeta+d');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
 test('keeps the theme after a reload', async ({ page }) => {
@@ -229,7 +255,7 @@ test.describe('fixed bugs', () => {
   test('#4 asks before a share link replaces saved content', async ({ page }) => {
     await open(page);
     await setText(page, '{"own":1}');
-    await page.waitForTimeout(700); // delayed save
+    await expect.poll(() => saved(page)).toBe('{"own":1}');
     await page.goto('about:blank');
     await open(page, shareLink({ m: 'normal', l: { c: '{"shared":1}', m: 'text' } }));
     await page.locator('#confirm-cancel').click();

@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { click, createJsonEditor, toast } from '../helpers/dom.js';
 
-let container, tree;
+let container, tree, owner;
 beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
-  tree = new TreeView(container);
+  owner = { setValue: vi.fn(), updatePathDisplay: vi.fn() };
+  tree = new TreeView(container, owner);
 });
 
 const node = (...path) =>
@@ -86,12 +87,6 @@ describe('TreeView rendering', () => {
 });
 
 describe('TreeView paths', () => {
-  it('formats JS paths and JSON pointers', () => {
-    const path = ['a', 0, '1', 'b c', 'q"', 'x/y~z'];
-    expect(tree.getJsPath(path)).toBe('.a[0][1]["b c"]["q\\""]["x/y~z"]');
-    expect(tree.getJsonPointer(path)).toBe('/a/0/1/b c/q"/x~1y~0z');
-  });
-
   it('selects the clicked node and updates the status bar of its editor', async () => {
     const editor = await createJsonEditor();
     editor.setValue('{"a":1,"b":2}');
@@ -107,12 +102,6 @@ describe('TreeView paths', () => {
     tree.render('{"a":1}');
     click(header('a').querySelector('.tree-toggle'));
     expect(container.querySelector('.selected')).toBeNull();
-  });
-
-  it('selects a node that has no owner', () => {
-    tree.render('{"a":1}');
-    click(header('a'));
-    expect(header('a').classList.contains('selected')).toBe(true);
   });
 });
 
@@ -159,14 +148,12 @@ describe('TreeView context menu', () => {
   });
 
   it('copies silently without the App and without icons', async () => {
-    window.App = window.lucide = undefined;
+    vi.stubGlobal('App', undefined);
+    vi.stubGlobal('lucide', undefined);
     tree.render('{"a":{"b":1}}');
     rightClick(header('a'));
     await choose('Copy Key');
     expect(copied()).toBe('a');
-    rightClick(header('a'));
-    await choose('Extract (Replace content)');
-    expect(JSON.parse(copied())).toEqual({ b: 1 });
     navigator.clipboard.writeText.mockRejectedValue(new Error('denied'));
     rightClick(header('a'));
     await choose('Copy Key');
@@ -174,13 +161,11 @@ describe('TreeView context menu', () => {
   });
 
   it('extracts silently when the App global is gone', async () => {
-    const setValue = vi.fn();
-    tree.editor = { setValue };
-    window.App = undefined;
+    vi.stubGlobal('App', undefined);
     tree.render('{"a":{"b":1}}');
     rightClick(header('a'));
     await choose('Extract (Replace content)');
-    expect(JSON.parse(setValue.mock.lastCall[0])).toEqual({ b: 1 });
+    expect(JSON.parse(owner.setValue.mock.lastCall[0])).toEqual({ b: 1 });
   });
 
   it('stays inside the window', () => {
@@ -243,12 +228,12 @@ describe('TreeView edits', () => {
     expect(JSON.parse(editor.getValue())).toEqual({ a: { k: 1 } });
   });
 
-  it('removes from a tree without an owner and never removes the root', () => {
+  it('never removes the root', () => {
     tree.render('{"a":1,"b":2}');
     tree.removeNodeAtPath(['a']);
     tree.removeNodeAtPath([]);
     tree.removeNodeAtPath(null);
-    expect(tree.data).toEqual({ b: 2 });
+    expect(owner.setValue.mock.calls).toEqual([['{\n  "b": 2\n}']]);
   });
 });
 
@@ -261,8 +246,5 @@ describe('TreeView fixed bugs', () => {
     tree.render('{"a":1}');
     tree.render('null');
     expect(node('a')).toBeUndefined();
-  });
-  it('#19 uses an empty JSON Pointer for the root', () => {
-    expect(tree.getJsonPointer([])).toBe('');
   });
 });

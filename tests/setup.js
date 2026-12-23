@@ -10,16 +10,6 @@ import { createFakeMonaco } from './helpers/fakeMonaco.js';
 
 import '../src/js/modules.js';
 
-// The modules find each other on window. Tests can remove one: beforeEach puts it back.
-const modules = Object.fromEntries(
-  [
-    'App', 'CompareController', 'CsvUtils', 'DiffUtils', 'DomUtils', 'EditorToolbar', 'JsonEditor',
-    'JsonUtils', 'Modal', 'QueryController', 'QueryUtils', 'SchemaController', 'SchemaUtils',
-    'ShareUtils', 'StorageUtils', 'TableView', 'TextEditor', 'Theme', 'TreeView',
-    'CompressionStream', 'DecompressionStream',
-  ].map((name) => [name, window[name]])
-);
-
 // Timers of one test (for example the delayed save of an editor) must not run in the next one.
 const timers = [];
 const startTimer = window.setTimeout;
@@ -33,7 +23,8 @@ const documentListeners = [];
 const addDocumentListener = document.addEventListener.bind(document);
 
 beforeEach(() => {
-  Object.assign(window, modules, {
+  localStorage.clear();
+  Object.assign(window, {
     monaco: createFakeMonaco(),
     lucide: { createIcons: vi.fn() },
     JSONRepair: { jsonrepair },
@@ -71,6 +62,5 @@ afterEach(() => {
   documentListeners.splice(0).forEach((args) => document.removeEventListener(...args));
   document.body.innerHTML = '';
   document.documentElement.removeAttribute('data-theme');
-  localStorage.clear();
   history.replaceState(null, '', '/');
 });

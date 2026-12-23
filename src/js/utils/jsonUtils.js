@@ -19,6 +19,17 @@ const JsonUtils = {
     return JSON.rawJSON ? JSON.rawJSON(source) : Number(source);
   },
 
+  /**
+   * Write a YAML decimal number as JSON: +.5 and 05. are not valid there
+   */
+  toJsonNumber(source) {
+    return source
+      .replace(/^\+/, '')
+      .replace(/^(-?)0*(?=\d)/, '$1')
+      .replace(/^-?(?=\.)/, '$&0')
+      .replace(/\.(?!\d)/, '');
+  },
+
   isRawNumber(value) {
     return !!JSON.isRawJSON?.(value);
   },
@@ -27,11 +38,38 @@ const JsonUtils = {
    * Parse JSON and keep the numbers that JavaScript would round as raw JSON
    */
   parse(jsonString) {
+    // The reviver is slow: use it only if a long number or an exponent is possible
+    if (!/[\d.]{16}|\d[eE]/.test(jsonString)) return JSON.parse(jsonString);
     return JSON.parse(jsonString, (key, value, context) =>
       typeof value === 'number' && context && !this.isExactNumber(context.source)
         ? this.rawNumber(context.source)
         : value
     );
+  },
+
+  /**
+   * Check for text that the user can lose without regret
+   */
+  isBlank(text) {
+    return ['', '{}', '[]'].includes(text.trim());
+  },
+
+  getJsPath(pathArray) {
+    return pathArray
+      .map((key) =>
+        typeof key === 'number' || /^\d+$/.test(key)
+          ? `[${key}]`
+          : /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key)
+            ? `.${key}`
+            : `["${String(key).replace(/"/g, '\\"')}"]`
+      )
+      .join('');
+  },
+
+  getJsonPointer(pathArray) {
+    return pathArray
+      .map((key) => '/' + String(key).replace(/~/g, '~0').replace(/\//g, '~1'))
+      .join('');
   },
 
   /**
@@ -81,6 +119,40 @@ const JsonUtils = {
     } catch (e) {
       throw new Error(`Format error: ${e.message}`, { cause: e });
     }
+  },
+
+  /**
+   * Whitespace changes that format valid JSON text.
+   * Unlike a full replacement, they keep the cursor and the folded blocks of an editor.
+   */
+  getFormatEdits(jsonString) {
+    const formatted = this.format(jsonString);
+    const edits = [];
+    let from = 0;
+    let to = 0;
+    const skipSpace = (text, start) => {
+      let end = start;
+      while (/[ \t\r\n]/.test(text.charAt(end))) end++;
+      return end;
+    };
+    const compareSpace = () => {
+      const fromEnd = skipSpace(jsonString, from);
+      const toEnd = skipSpace(formatted, to);
+      const text = formatted.slice(to, toEnd);
+      // An editor can use CRLF line ends: this is not a difference
+      if (jsonString.slice(from, fromEnd).replace(/\r\n/g, '\n') !== text) {
+        edits.push({ start: from, end: fromEnd, text });
+      }
+      from = fromEnd;
+      to = toEnd;
+    };
+    for (const token of this.tokenize(jsonString)) {
+      compareSpace();
+      from += token.length;
+      to += token.length;
+    }
+    compareSpace();
+    return edits;
   },
 
   /**
@@ -356,27 +428,24 @@ const JsonUtils = {
   fromYaml(yamlString) {
     if (!window.jsyaml) throw new Error('js-yaml library not loaded');
     const { load, CORE_SCHEMA, mergeTag, intCoreTag, floatCoreTag } = window.jsyaml;
+    const withFallback = (tag, accepts, fallback) => ({
+      ...tag,
+      resolve: (source, isExplicit) => {
+        const value = tag.resolve(source, isExplicit);
+        return !tag.checkPattern(source) || accepts(value, source) ? value : fallback(source);
+      },
+    });
     const data = load(yamlString, {
       schema: CORE_SCHEMA.withTags(
         // js-yaml 5 no longer merges `<<: *anchor` keys by default
         mergeTag,
-        {
-          ...intCoreTag,
-          resolve: (source, isExplicit) => {
-            const value = intCoreTag.resolve(source, isExplicit);
-            return typeof value !== 'number' || Number.isSafeInteger(value)
-              ? value
-              : this.rawNumber(String(BigInt(source)));
-          },
-        },
-        {
-          ...floatCoreTag,
+        withFallback(intCoreTag, Number.isSafeInteger, (source) => this.rawNumber(String(BigInt(source)))),
+        withFallback(
+          floatCoreTag,
+          (value, source) => this.isExactNumber(source),
           // JSON has no .inf and .nan: keep them as text
-          resolve: (source, isExplicit) => {
-            const value = floatCoreTag.resolve(source, isExplicit);
-            return typeof value !== 'number' || Number.isFinite(value) ? value : source;
-          },
-        }
+          (source) => (/\d/.test(source) ? this.rawNumber(this.toJsonNumber(source)) : source)
+        )
       ),
     });
     this.checkExpandedSize(data, Math.max(1e7, yamlString.length * 2));
