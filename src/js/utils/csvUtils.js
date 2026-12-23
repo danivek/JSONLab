@@ -179,10 +179,7 @@ const CsvUtils = {
 
     // Number
     if (!isNaN(trimmed) && trimmed !== '') {
-      const num = Number(trimmed);
-      if (!isNaN(num)) {
-        return num;
-      }
+      return Number(trimmed);
     }
 
     // Try parsing as JSON (for nested objects/arrays)

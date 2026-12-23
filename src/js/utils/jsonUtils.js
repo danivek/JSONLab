@@ -211,7 +211,7 @@ const JsonUtils = {
             const current = stack[stack.length - 1];
             if (current.type === 'array') {
               current.count++;
-            } else if (current.type === 'object') {
+            } else {
               isKey = true; // Next string is key
               lastKey = null;
             }
@@ -226,10 +226,8 @@ const JsonUtils = {
       const current = stack[stack.length - 1];
       if (current.type === 'array') {
         path.push(current.count);
-      } else if (current.type === 'object') {
-        if (lastKey !== null) {
-          path.push(lastKey);
-        }
+      } else if (lastKey !== null) {
+        path.push(lastKey);
       }
     }
 
@@ -261,6 +259,22 @@ const JsonUtils = {
 
     return obj;
   },
+
+  /**
+   * Convert JSON to YAML
+   */
+  toYaml(obj) {
+    if (!window.jsyaml) throw new Error('js-yaml library not loaded');
+    return window.jsyaml.dump(obj);
+  },
+
+  /**
+   * Convert YAML to JSON parsing object
+   */
+  fromYaml(yamlString) {
+    if (!window.jsyaml) throw new Error('js-yaml library not loaded');
+    return window.jsyaml.load(yamlString);
+  }
 };
 
 // Export for use in other modules

@@ -21,6 +21,7 @@ import jmespath from 'jmespath';
 import { JSONPath } from 'jsonpath-plus';
 import { jsonquery } from '@jsonquerylang/jsonquery';
 import * as jsonpatch from 'fast-json-patch';
+import jsyaml from 'js-yaml';
 
 window.monaco = monaco;
 window.lucide = { createIcons: (opts = {}) => createIcons({ icons, ...opts }) };
@@ -29,6 +30,7 @@ window.jmespath = jmespath;
 window.JSONPath = { JSONPath };
 window.jsonquery = jsonquery;
 window.jsonpatch = jsonpatch;
+window.jsyaml = jsyaml;
 import './utils/storageUtils.js';
 import './utils/domUtils.js';
 import './utils/jsonUtils.js';

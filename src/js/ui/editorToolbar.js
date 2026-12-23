@@ -71,6 +71,9 @@ class EditorToolbar {
                 <button class="btn btn-secondary btn-icon btn-copy" title="Copy to clipboard">
                     <i data-lucide="copy" class="icon"></i>
                 </button>
+                <button class="btn btn-secondary btn-icon btn-copy-yaml" title="Copy as YAML">
+                    <i data-lucide="file-code" class="icon"></i>
+                </button>
                 <button class="btn btn-secondary btn-icon btn-clear" title="Clear editor">
                     <i data-lucide="trash-2" class="icon"></i>
                 </button>
@@ -104,6 +107,7 @@ class EditorToolbar {
     on('.btn-undo', () => this.editor.undo());
     on('.btn-redo', () => this.editor.redo());
     on('.btn-copy', () => this.editor.copyToClipboard());
+    on('.btn-copy-yaml', () => { if (this.editor.copyAsYaml) this.editor.copyAsYaml(); });
     on('.btn-clear', () => this.editor.confirmClear());
 
     // Mode tabs
