@@ -5,6 +5,7 @@ export default class QueryController {
     this.queryOutputEditor = null;
     this.queryAbortController = null;
     this.isResultRounded = false;
+    this.numberSources = { json: null, sources: null };
   }
 
   init() {
@@ -87,7 +88,16 @@ export default class QueryController {
 
       if (window.QueryUtils) {
         result = QueryUtils.query(data, query, engine);
-        const { text, isRounded } = JsonUtils.stringifyResult(result, inputJson);
+        // Slow to collect, and the input changes only when the mode opens
+        if (this.numberSources.json !== inputJson) {
+          this.numberSources = { json: inputJson, sources: JsonUtils.getNumberSources(inputJson) };
+        }
+        // JSONPath only selects values, but the other engines can compute: sum(@)
+        const { text, isRounded } = JsonUtils.stringifyResult(
+          result,
+          this.numberSources.sources,
+          engine !== 'jsonpath'
+        );
         this.isResultRounded = isRounded;
         this.queryOutputEditor?.setValue(text);
       }
@@ -107,7 +117,7 @@ export default class QueryController {
       JSON.parse(resultStr);
       if (this.app.editors[0]) {
         this.app.editors[0].setValue(resultStr);
-        if (this.isResultRounded) this.app.showToast('Query result applied, but some large numbers are rounded');
+        if (this.isResultRounded) this.app.showToast('Query result applied, but some large numbers can be rounded');
         else this.app.showToast('Query result applied to editor', 'success');
       }
     } catch {

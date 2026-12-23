@@ -10,7 +10,8 @@ const JsonUtils = {
    */
   isExactNumber(source) {
     const value = Number(source);
-    return Number.isFinite(value) && this.normalizeNumber(source) === this.normalizeNumber(String(value));
+    const text = String(value);
+    return Number.isFinite(value) && (text === source || this.normalizeNumber(source) === this.normalizeNumber(text));
   },
 
   /**
@@ -83,10 +84,10 @@ const JsonUtils = {
   },
 
   /**
-   * Write a result that comes from parsed JSON, and give the rounded numbers their digits again.
-   * isRounded: this is not possible, because different numbers of the source have the same rounded value.
+   * Digits of each number in a JSON text, by rounded value: null when different numbers have the same one.
+   * Empty if JavaScript rounds no number.
    */
-  stringifyResult(result, sourceText) {
+  getNumberSources(sourceText) {
     const sources = new Map();
     if (this.canRoundNumbers(sourceText)) {
       JSON.parse(sourceText, (key, value, context) => {
@@ -97,14 +98,25 @@ const JsonUtils = {
         return value;
       });
     }
+    return sources;
+  },
+
+  /**
+   * Write a result that comes from parsed JSON, and give the rounded numbers their digits again.
+   * isRounded: a number can be wrong, because its source is not known. A query that computes works with
+   * rounded numbers, and its result can look like a number of the source.
+   */
+  stringifyResult(result, sources, canCompute = false) {
     let isRounded = false;
     const restore = (key, value) => {
       if (typeof value !== 'number') return value;
       const source = sources.get(value);
-      if (source === null) isRounded = true;
-      return source && source !== String(value) ? this.rawNumber(source) : value;
+      const isExact = source === String(value);
+      const isLarge = Math.abs(value) > Number.MAX_SAFE_INTEGER;
+      if (source === null || (canCompute && !isExact && (source || isLarge))) isRounded = true;
+      return source && !isExact ? this.rawNumber(source) : value;
     };
-    return { text: JSON.stringify(result, restore, 2), isRounded };
+    return { text: JSON.stringify(result, sources.size > 0 ? restore : null, 2), isRounded };
   },
 
   /**
@@ -147,19 +159,21 @@ const JsonUtils = {
     let match;
     while ((match = pattern.exec(jsonString))) {
       let end = pattern.lastIndex;
-      if (match[0] === '"') {
+      let text = match[0];
+      if (text === '"') {
         // A loop, because one pattern for the whole string overflows the stack on huge strings
         while (jsonString[end] !== '"') end += jsonString[end] === '\\' ? 2 : 1;
         end++;
         pattern.lastIndex = end;
-      }
-      let text = jsonString.slice(match.index, end);
-      if (match[0] === '"' && text.includes('\\')) {
-        // U+2028 and U+2029 stay escaped: editors read them as line ends
-        text = JSON.stringify(JSON.parse(text)).replace(
-          /[\u2028\u2029]/g,
-          (char) => `\\u${char.charCodeAt(0).toString(16)}`
-        );
+        text = jsonString.slice(match.index, end);
+        // The other escapes are already in the form that JSON.stringify writes
+        if (/\\[u/]/.test(text)) {
+          // U+2028 and U+2029 stay escaped: editors read them as line ends
+          text = JSON.stringify(JSON.parse(text)).replace(
+            /[\u2028\u2029]/g,
+            (char) => `\\u${char.charCodeAt(0).toString(16)}`
+          );
+        }
       }
       const opened = previous === '{' || previous === '[';
       let space = '';
@@ -199,10 +213,7 @@ const JsonUtils = {
     const edits = [];
     let start = 0;
     const compare = (end, text) => {
-      // An editor can use CRLF line ends: this is not a difference
-      if (jsonString.slice(start, end).replace(/\r\n/g, '\n') !== text) {
-        edits.push({ start, end, text });
-      }
+      if (jsonString.slice(start, end) !== text) edits.push({ start, end, text });
     };
     for (const token of this.tokenize(jsonString)) {
       compare(token.start, token.space);

@@ -31,6 +31,11 @@ monaco.editor.addKeybindingRule({
   keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyD,
   command: null,
 });
+// On macOS, Monaco has no redo on Cmd+Y
+monaco.editor.addKeybindingRule({
+  keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyY,
+  command: 'redo',
+});
 window.lucide = { createIcons: (opts = {}) => createIcons({ icons, ...opts }) };
 window.JSONRepair = { jsonrepair };
 window.jmespath = jmespath;

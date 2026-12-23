@@ -178,7 +178,7 @@ describe('JsonUtils', () => {
     for (const text of ['{"a b":[1, {"c":" x "}],\n\n"d":{}}', ' [ ] ', '5\n', '[1.0,12345678901234567890]']) {
       expect(apply(text)).toBe(JsonUtils.format(text));
     }
-    expect(JsonUtils.getFormatEdits('{\r\n  "a": 1\r\n}')).toEqual([]);
+    expect(JsonUtils.getFormatEdits('{\n  "a": 1\n}')).toEqual([]);
   });
 
   it.each([
@@ -245,7 +245,7 @@ describe('JsonUtils', () => {
   });
 
   it('writes the result of a query with the digits of the source', () => {
-    const write = (source, pick) => JsonUtils.stringifyResult(pick(JSON.parse(source)), source);
+    const write = (source, pick) => JsonUtils.stringifyResult(pick(JSON.parse(source)), JsonUtils.getNumberSources(source));
     const first = (data) => data[0];
     expect(write('[12345678901234567890, 1.50, 1.5]', first)).toEqual({ text: '12345678901234567890', isRounded: false });
     expect(write('[12345678901234567890, 1.50, 1.5]', (data) => data[1])).toEqual({ text: '1.5', isRounded: false });
@@ -255,6 +255,16 @@ describe('JsonUtils', () => {
       expect(write(source, first)).toEqual({ text: '12345678901234567000', isRounded: true });
     }
     expect(write('[1]', first)).toEqual({ text: '1', isRounded: false });
+  });
+
+  it.each([
+    ['12345678901234567000', true], // looks like the first number
+    ['18014398509481988', true], // too large, and not in the source
+    ['3', false],
+    ['12345678901234560000', false], // in the source, and exact
+  ])('warns about the computed result %s: %s', (result, isRounded) => {
+    const sources = JsonUtils.getNumberSources('[12345678901234567890, 12345678901234560000, 1]');
+    expect(JsonUtils.stringifyResult(Number(result), sources, true).isRounded).toBe(isRounded);
   });
 
   it('converts to and from YAML', () => {

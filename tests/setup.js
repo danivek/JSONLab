@@ -19,10 +19,8 @@ window.setTimeout = (...args) => {
   return timer;
 };
 
-const documentListeners = [];
-const addDocumentListener = document.addEventListener.bind(document);
-const windowListeners = [];
-const addWindowListener = window.addEventListener.bind(window);
+const listeners = [];
+const targets = [document, window].map((target) => [target, target.addEventListener.bind(target)]);
 
 beforeEach(() => {
   localStorage.clear();
@@ -51,22 +49,19 @@ beforeEach(() => {
   });
   Modal.activeModal = null;
 
-  // Many modules add listeners on document and never remove them.
-  document.addEventListener = (...args) => {
-    documentListeners.push(args);
-    addDocumentListener(...args);
-  };
-  window.addEventListener = (...args) => {
-    windowListeners.push(args);
-    addWindowListener(...args);
-  };
+  // Many modules add listeners on document or window and never remove them.
+  for (const [target, addListener] of targets) {
+    target.addEventListener = (...args) => {
+      listeners.push([target, args]);
+      addListener(...args);
+    };
+  }
 });
 
 afterEach(() => {
   vi.useRealTimers();
   timers.splice(0).forEach((timer) => clearTimeout(timer));
-  documentListeners.splice(0).forEach((args) => document.removeEventListener(...args));
-  windowListeners.splice(0).forEach((args) => window.removeEventListener(...args));
+  listeners.splice(0).forEach(([target, args]) => target.removeEventListener(...args));
   document.body.innerHTML = '';
   document.documentElement.removeAttribute('data-theme');
   history.replaceState(null, '', '/');

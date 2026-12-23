@@ -189,8 +189,8 @@ const App = {
       if (e.shiftKey && key === 'f') run(() => this.format());
       if (!e.shiftKey && key === 'd') run(() => Theme.toggle());
 
-      // Text fields have their own undo. In Firefox and Safari, Monaco also types in a textarea.
-      if (e.target.matches?.('input, textarea:not(.inputarea)')) return;
+      // Text fields have their own undo
+      if (e.target.matches?.('input, textarea')) return;
       if (!e.shiftKey && key === 'z') run(() => this.undo());
       if ((e.shiftKey && key === 'z') || key === 'y') run(() => this.redo());
     });

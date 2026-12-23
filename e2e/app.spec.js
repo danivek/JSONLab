@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import { readFile } from 'node:fs/promises';
-import { json, left, mode, open, saved, setText, shareLink, text, toast, type } from './helpers.js';
+import { json, left, mode, open, saved, setCursors, setText, shareLink, text, toast, type } from './helpers.js';
 
 test('starts without errors and shows the highlighted example', async ({ page }) => {
   const errors = [];
@@ -37,7 +37,7 @@ test('repairs, formats with the shortcut and undoes', async ({ page }) => {
   expect(await text(page)).toBe('{"a": "x"}');
 });
 
-test('formats automatically with the real Monaco formatter', async ({ page }) => {
+test('formats automatically and keeps large numbers', async ({ page }) => {
   await open(page);
   await setText(page, '{}');
   await left(page).locator('.btn-autoformat').click();
@@ -207,7 +207,9 @@ test('undoes toolbar actions from the text and from the toolbar', async ({ page 
   expect(await text(page)).toBe('{\n  "a": 2,\n  "b": 1\n}');
   await left(page).locator('.btn-undo').click();
   expect(await text(page)).toBe('{"b":1,"a":2}');
-  await expect(left(page).locator('.btn-redo')).toBeEnabled();
+  await left(page).locator('.view-lines').click();
+  await page.keyboard.press('ControlOrMeta+y');
+  expect(await text(page)).toBe('{\n  "a": 2,\n  "b": 1\n}');
 });
 
 test('lets the user type a number slowly with autoformat', async ({ page }) => {
@@ -223,11 +225,7 @@ test('undoes the automatic format first, then the typed text', async ({ page }) 
   await open(page);
   await setText(page, '[]');
   await left(page).locator('.btn-autoformat').click();
-  await page.evaluate(() => {
-    const { editor } = window.App.editors[0];
-    editor.setPosition({ lineNumber: 1, column: 2 });
-    editor.focus();
-  });
+  await setCursors(page, [1, 2]);
   await page.keyboard.type('1,22');
   await expect.poll(() => text(page)).toBe('[\n  1,\n  22\n]');
   await page.keyboard.press('ControlOrMeta+z');
@@ -240,14 +238,7 @@ test('keeps all cursors when it formats automatically', async ({ page }) => {
   await open(page);
   await left(page).locator('.btn-autoformat').click();
   await setText(page, '[1,\n2,\n3]');
-  await page.evaluate(() => {
-    const { editor } = window.App.editors[0];
-    const cursor = (line, column) => ({
-      selectionStartLineNumber: line, selectionStartColumn: column, positionLineNumber: line, positionColumn: column,
-    });
-    editor.setSelections([cursor(1, 3), cursor(2, 2)]);
-    editor.focus();
-  });
+  await setCursors(page, [1, 3], [2, 2]);
   await expect.poll(() => text(page)).toBe('[\n  1,\n  2,\n  3\n]');
   await page.keyboard.type('0');
   expect(await json(page)).toEqual([10, 20, 3]);
@@ -258,16 +249,12 @@ test('keeps the cursor visible when autoformat makes the text longer', async ({ 
   await left(page).locator('.btn-autoformat').click();
   const row = (n) => `{"id":${n},"a":1,"b":2,"c":3,"d":4}`;
   await setText(page, `[\n${Array.from({ length: 300 }, (_, n) => row(n)).join(',\n')}\n]`);
-  await page.evaluate(() => {
-    const { editor } = window.App.editors[0];
-    editor.setPosition({ lineNumber: 20, column: 1 });
-    editor.focus();
-  });
+  await setCursors(page, [20, 1]);
   await expect.poll(() => text(page)).toContain('\n    "id": 0,');
   const isVisible = () => {
     const { editor } = window.App.editors[0];
-    const { lineNumber } = editor.getPosition();
-    return lineNumber === 128 && editor.getVisibleRanges().some((r) => r.startLineNumber <= lineNumber && lineNumber <= r.endLineNumber);
+    const position = editor.getPosition();
+    return position.lineNumber === 128 && editor.getVisibleRanges().some((range) => range.containsPosition(position));
   };
   await expect.poll(() => page.evaluate(isVisible)).toBe(true); // the scroll is smooth
 });

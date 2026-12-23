@@ -56,7 +56,16 @@ describe('QueryController', () => {
     controller.queryInputEditor.setValue('[12345678901234567890,12345678901234567891]');
     controller.runQuery();
     controller.applyQueryResult();
-    expect(app.showToast).toHaveBeenLastCalledWith('Query result applied, but some large numbers are rounded');
+    expect(app.showToast).toHaveBeenLastCalledWith('Query result applied, but some large numbers can be rounded');
+
+    // The sum is ...891, but the engine gives the rounded value of ...890
+    app.showToast.mockClear();
+    document.querySelector('[name=query-engine][value=jmespath]').checked = true;
+    controller.queryInputEditor.setValue('[12345678901234567890,1]');
+    byId('query-input').value = 'sum(@)';
+    controller.runQuery();
+    controller.applyQueryResult();
+    expect(app.showToast).toHaveBeenLastCalledWith('Query result applied, but some large numbers can be rounded');
   });
 
   it('refuses to apply an error, an empty result or invalid JSON', () => {

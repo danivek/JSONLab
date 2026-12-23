@@ -15,6 +15,14 @@ export const setText = (page, value, index = 0) =>
   page.evaluate(([i, v]) => window.App.editors[i].setValue(v), [index, value]);
 export const json = async (page, index) => JSON.parse(await text(page, index));
 
+/** Put one or more cursors, as [line, column], in the left editor */
+export const setCursors = (page, ...cursors) =>
+  page.evaluate((positions) => {
+    const { editor } = window.App.editors[0];
+    editor.setSelections(positions.map(([line, column]) => new window.monaco.Selection(line, column, line, column)));
+    editor.focus();
+  }, cursors);
+
 /** Replace the text of a visible Monaco editor with the keyboard. */
 export async function type(page, container, value) {
   await page.locator(`${container} .monaco-editor .view-lines`).first().click();
