@@ -13,8 +13,8 @@ beforeEach(() => {
 
 describe('SchemaController', () => {
   it('creates the editors once', async () => {
-    await controller.init();
-    await controller.init();
+    // A double click on the mode button
+    await Promise.all([controller.init(), controller.init()]);
     expect(monaco.editor.create).toHaveBeenCalledTimes(2);
     expect(document.querySelector('.btn-example')).toBeNull();
     expect(document.querySelectorAll('.btn-schema-generate')).toHaveLength(1);
@@ -47,6 +47,7 @@ describe('SchemaController', () => {
     expect(items.map((item) => item.textContent.trim())).toEqual(['Line 3: Incorrect type', 'Line 4: Missing']);
 
     const { editor } = controller.payloadEditor;
+    editor.setPosition.mockClear();
     items.forEach(click);
     expect(editor.setPosition.mock.calls).toEqual([
       [{ lineNumber: 3, column: 5 }], [{ lineNumber: 4, column: 1 }],
@@ -137,7 +138,6 @@ describe('SchemaController', () => {
     const old = (controller.schemaAbortController = new AbortController());
     await controller.init();
     expect(old.signal.aborted).toBe(true);
-    expect(controller.schemaEditorsInitialized).toBe(true);
   });
 
   describe('fixed bugs', () => {

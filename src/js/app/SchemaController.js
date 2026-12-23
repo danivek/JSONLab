@@ -1,16 +1,20 @@
 export default class SchemaController {
   constructor(app) {
     this.app = app;
-    this.schemaEditorsInitialized = false;
+    this.initialization = null;
     this.payloadEditor = null;
     this.schemaEditor = null;
     this.schemaAbortController = null;
     this.isSchemaReadable = true;
   }
 
-  async init() {
-    if (this.schemaEditorsInitialized) return;
+  /** One time only: a second call waits for the first one */
+  init() {
+    this.initialization ??= this.createEditors();
+    return this.initialization;
+  }
 
+  async createEditors() {
     const inputContainer = document.getElementById('schema-payload-container');
     const outputContainer = document.getElementById('schema-jsonschema-container');
 
@@ -33,8 +37,6 @@ export default class SchemaController {
       position: 'left',
       onClick: () => this.generateSchema(),
     });
-
-    this.schemaEditorsInitialized = true;
 
     if (this.schemaAbortController) this.schemaAbortController.abort();
     this.schemaAbortController = new AbortController();

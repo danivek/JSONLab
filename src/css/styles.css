@@ -310,6 +310,18 @@ body {
   /* Compact */
 }
 
+/* Two editors side by side can be too narrow for one line of buttons */
+.editor-instance .toolbar {
+  flex-wrap: wrap;
+  row-gap: 0;
+  height: auto;
+  min-height: var(--toolbar-height);
+}
+
+.editor-instance .primary-toolbar {
+  min-height: 36px;
+}
+
 /* Mode Tabs in Toolbar */
 .mode-tabs-group {
   display: flex;

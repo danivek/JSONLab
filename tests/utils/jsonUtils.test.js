@@ -42,7 +42,7 @@ describe('JsonUtils', () => {
     expect(JSON.stringify(data)).toBe(text);
     expect(data.n).toBe(1.5);
     expect(JsonUtils.getType(data.id)).toBe('number');
-    expect(JSON.stringify(JsonUtils.sortKeys(data))).toContain('"id":12345678901234567890');
+    expect(JsonUtils.stringifySorted(data)).toContain('"id": 12345678901234567890');
   });
 
   it('rounds numbers in a browser without raw JSON', () => {
@@ -124,14 +124,21 @@ describe('JsonUtils', () => {
   });
 
   it('sorts keys deeply in both directions', () => {
-    const data = { b: [{ d: 1, c: null }], a: 2 };
-    expect(JSON.stringify(JsonUtils.sortKeys(data))).toBe('{"a":2,"b":[{"c":null,"d":1}]}');
-    expect(JSON.stringify(JsonUtils.sortKeys(data, true))).toBe('{"b":[{"d":1,"c":null}],"a":2}');
+    const data = { b: [{ d: 1, c: null }, {}, []], a: 'é"' };
+    const sorted = { a: 'é"', b: [{ c: null, d: 1 }, {}, []] };
+    expect(JsonUtils.stringifySorted(data)).toBe(JSON.stringify(sorted, null, 2));
+    const descending = { b: [{ d: 1, c: null }, {}, []], a: 'é"' };
+    expect(JsonUtils.stringifySorted(data, true)).toBe(JSON.stringify(descending, null, 2));
+  });
+
+  it('sorts whole-number keys in both directions', () => {
+    const data = { 10: 1, 9: 1, a: 1 };
+    expect(JsonUtils.stringifySorted(data).match(/\w+(?=":)/g)).toEqual(['9', '10', 'a']);
+    expect(JsonUtils.stringifySorted(data, true).match(/\w+(?=":)/g)).toEqual(['a', '10', '9']);
   });
 
   it('sorts a "__proto__" key', () => {
-    const sorted = JsonUtils.sortKeys(JSON.parse('{"b":1,"__proto__":2}'));
-    expect(JSON.stringify(sorted)).toBe('{"__proto__":2,"b":1}');
+    expect(JsonUtils.stringifySorted(JSON.parse('{"b":1,"__proto__":2}'))).toBe('{\n  "__proto__": 2,\n  "b": 1\n}');
   });
 
   it('keeps large numbers from and to YAML', () => {
@@ -174,11 +181,80 @@ describe('JsonUtils', () => {
     expect(JsonUtils.getFormatEdits('{\r\n  "a": 1\r\n}')).toEqual([]);
   });
 
+  it.each([
+    // "|" is the cursor
+    ['{"a":1|}', '{\n  "a": 1|\n}'],
+    ['{"a":12|3,"b":[]}', '{\n  "a": 12|3,\n  "b": []\n}'],
+    ['{|"a":1}', '{\n  |"a": 1\n}'],
+    ['{"a":|1}', '{\n  "a": |1\n}'],
+    ['[1,  |  2]', '[\n  1,\n  |2\n]'],
+    ['{"a":"x |"}', '{\n  "a": "x |"\n}'],
+    ['|[1]', '|[\n  1\n]'],
+    ['[1]|', '[\n  1\n]|'],
+  ])('moves the cursor of %j with the format', (before, after) => {
+    const text = before.replace('|', '');
+    const edits = JsonUtils.getFormatEdits(text);
+    const offset = JsonUtils.moveOffset(text, edits, before.indexOf('|'));
+    const formatted = JsonUtils.format(text);
+    expect(`${formatted.slice(0, offset)}|${formatted.slice(offset)}`).toBe(after);
+  });
+
   it('refuses YAML aliases that expand to too much data', () => {
     let bomb = 'a0: &a0 [x,x,x,x,x,x,x,x,x,x]\n';
     for (let i = 1; i < 9; i++) bomb += `a${i}: &a${i} [${Array(10).fill(`*a${i - 1}`)}]\n`;
     expect(() => JsonUtils.fromYaml(bomb)).toThrow('the aliases expand to too much data');
     expect(() => JsonUtils.fromYaml('&a [*a]')).toThrow('the aliases expand to too much data');
+  });
+
+  it.each([
+    ['1.500000000000000000', true], ['5.884401258431454e-06', true], ['1E5', true], ['0.0', true], ['-0', true],
+    ['12345678901234567000', true], ['12345678901234567890', false], ['1e-400', false], ['1e400', false],
+    ['0.12345678901234567890', false],
+  ])('knows if JavaScript can hold %s: %s', (source, expected) => {
+    expect(JsonUtils.isExactNumber(source)).toBe(expected);
+  });
+
+  it('decodes escapes when it formats and compacts', () => {
+    const text = '{"\\u00e9":"a\\/b\\n\\"\\u2028"}';
+    expect(JsonUtils.compact(text)).toBe('{"é":"a/b\\n\\"\\u2028"}');
+    expect(JsonUtils.format(text)).toBe('{\n  "é": "a/b\\n\\"\\u2028"\n}');
+    // Autoformat changes the whitespace only
+    expect(JsonUtils.getFormatEdits(text).every((edit) => /^\s+$/.test(edit.text))).toBe(true);
+  });
+
+  it('puts quotes around text that YAML 1.1 reads as a number', () => {
+    expect(JsonUtils.toYaml({ start: '12:30', batch: '2024_01', num: 12, dec: 1.5 })).toBe(
+      "start: '12:30'\nbatch: '2024_01'\nnum: 12\ndec: 1.5\n"
+    );
+  });
+
+  it('accepts large numbers as YAML keys', () => {
+    const yaml = 'a: &a\n  123456789012345678: x\n  1: y\nb:\n  <<: *a';
+    expect(JsonUtils.fromYaml(yaml)).toEqual({
+      a: { '123456789012345678': 'x', 1: 'y' },
+      b: { '123456789012345678': 'x', 1: 'y' },
+    });
+    expect(() => JsonUtils.fromYaml('123456789012345678: x\n123456789012345678: y')).toThrow('duplicated');
+  });
+
+  it('accepts many merge keys and very large arrays', () => {
+    const keys = Array.from({ length: 20 }, (_, i) => `  k${i}: 1\n`).join('');
+    const yaml = `d: &d\n${keys}r:\n${'  - <<: *d\n'.repeat(600)}`;
+    expect(JsonUtils.fromYaml(yaml).r).toHaveLength(600);
+    expect(() => JsonUtils.checkExpandedSize(Array(1400000).fill(1), 1e7)).not.toThrow();
+  });
+
+  it('writes the result of a query with the digits of the source', () => {
+    const write = (source, pick) => JsonUtils.stringifyResult(pick(JSON.parse(source)), source);
+    const first = (data) => data[0];
+    expect(write('[12345678901234567890, 1.50, 1.5]', first)).toEqual({ text: '12345678901234567890', isRounded: false });
+    expect(write('[12345678901234567890, 1.50, 1.5]', (data) => data[1])).toEqual({ text: '1.5', isRounded: false });
+    // Both have the same rounded value: the source of the result is not known
+    for (const other of ['12345678901234567891', '12345678901234567000']) {
+      const source = `[12345678901234567890, ${other}, 12345678901234567890]`;
+      expect(write(source, first)).toEqual({ text: '12345678901234567000', isRounded: true });
+    }
+    expect(write('[1]', first)).toEqual({ text: '1', isRounded: false });
   });
 
   it('converts to and from YAML', () => {

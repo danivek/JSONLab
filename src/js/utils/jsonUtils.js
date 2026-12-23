@@ -2,14 +2,26 @@
  * JSON Utilities - Core operations for JSON manipulation
  */
 
+const { compare: compareKeys } = new Intl.Collator(undefined, { numeric: true });
+
 const JsonUtils = {
   /**
    * Check that a JavaScript number can hold a number literal without loss
    */
   isExactNumber(source) {
     const value = Number(source);
-    const digits = source.replace(/e.*/i, '').replace(/\D/g, '').length;
-    return String(value) === source || (Number.isFinite(value) && digits <= 15);
+    return Number.isFinite(value) && this.normalizeNumber(source) === this.normalizeNumber(String(value));
+  },
+
+  /**
+   * Same text for all the notations of a number: 1.50, 15e-1 and 1.5 give "15e-1"
+   */
+  normalizeNumber(source) {
+    const [, integer, decimals = '', exponent = 0] = source.match(/^[-+]?(\d*)\.?(\d*)(?:e(.+))?$/i);
+    const digits = (integer + decimals).replace(/^0+/, '');
+    const significant = digits.replace(/0+$/, '');
+    if (!significant) return '0';
+    return `${significant}e${Number(exponent) - decimals.length + digits.length - significant.length}`;
   },
 
   /**
@@ -35,16 +47,64 @@ const JsonUtils = {
   },
 
   /**
-   * Parse JSON and keep the numbers that JavaScript would round as raw JSON
+   * Check for numbers with many digits or an exponent. The reviver of JSON.parse is slow: use it only for them.
    */
-  parse(jsonString) {
-    // The reviver is slow: use it only if a long number or an exponent is possible
-    if (!/[\d.]{16}|\d[eE]/.test(jsonString)) return JSON.parse(jsonString);
+  canRoundNumbers(jsonString) {
+    return /(?:^|[\s:,[])-?\d(?:[\d.]{15}|[\d.]*[eE])/.test(jsonString);
+  },
+
+  /**
+   * Parse JSON and keep the numbers that JavaScript would round, as raw JSON by default
+   */
+  parse(jsonString, keepNumber = (source) => this.rawNumber(source)) {
+    if (!this.canRoundNumbers(jsonString)) return JSON.parse(jsonString);
     return JSON.parse(jsonString, (key, value, context) =>
       typeof value === 'number' && context && !this.isExactNumber(context.source)
-        ? this.rawNumber(context.source)
+        ? keepNumber(context.source)
         : value
     );
+  },
+
+  NUMBER_MARK: '\u0000number:',
+
+  /**
+   * Parse JSON for a library that does not know raw numbers: they become marked strings
+   */
+  parseMarked(jsonString) {
+    return this.parse(jsonString, (source) => this.NUMBER_MARK + source);
+  },
+
+  stringifyMarked(data) {
+    const restore = (key, value) =>
+      typeof value === 'string' && value.startsWith(this.NUMBER_MARK)
+        ? this.rawNumber(value.slice(this.NUMBER_MARK.length))
+        : value;
+    return JSON.stringify(data, restore, 2);
+  },
+
+  /**
+   * Write a result that comes from parsed JSON, and give the rounded numbers their digits again.
+   * isRounded: this is not possible, because different numbers of the source have the same rounded value.
+   */
+  stringifyResult(result, sourceText) {
+    const sources = new Map();
+    if (this.canRoundNumbers(sourceText)) {
+      JSON.parse(sourceText, (key, value, context) => {
+        if (typeof value === 'number' && context) {
+          const source = this.isExactNumber(context.source) ? String(value) : context.source;
+          sources.set(value, !sources.has(value) || sources.get(value) === source ? source : null);
+        }
+        return value;
+      });
+    }
+    let isRounded = false;
+    const restore = (key, value) => {
+      if (typeof value !== 'number') return value;
+      const source = sources.get(value);
+      if (source === null) isRounded = true;
+      return source && source !== String(value) ? this.rawNumber(source) : value;
+    };
+    return { text: JSON.stringify(result, restore, 2), isRounded };
   },
 
   /**
@@ -73,13 +133,17 @@ const JsonUtils = {
   },
 
   /**
-   * Split valid JSON into strings, punctuation and literals.
-   * Working on the text keeps large numbers and duplicate keys.
+   * Split valid JSON into tokens, with the whitespace that formatted text has before each one.
+   * Working on the text keeps large numbers and duplicate keys. Escapes such as \\u00e9 become characters.
    */
-  tokenize(jsonString) {
+  tokenize(jsonString, spaces = 2) {
     JSON.parse(jsonString); // throws when the JSON is invalid
     const tokens = [];
     const pattern = /["{}[\],:]|[^\s{}[\],:"]+/g;
+    const newLines = [];
+    const newLine = () => (newLines[depth] ??= '\n' + ' '.repeat(depth * spaces));
+    let depth = 0;
+    let previous = '';
     let match;
     while ((match = pattern.exec(jsonString))) {
       let end = pattern.lastIndex;
@@ -89,7 +153,27 @@ const JsonUtils = {
         end++;
         pattern.lastIndex = end;
       }
-      tokens.push(jsonString.slice(match.index, end));
+      let text = jsonString.slice(match.index, end);
+      if (match[0] === '"' && text.includes('\\')) {
+        // U+2028 and U+2029 stay escaped: editors read them as line ends
+        text = JSON.stringify(JSON.parse(text)).replace(
+          /[\u2028\u2029]/g,
+          (char) => `\\u${char.charCodeAt(0).toString(16)}`
+        );
+      }
+      const opened = previous === '{' || previous === '[';
+      let space = '';
+      if (text === '}' || text === ']') {
+        depth--;
+        if (!opened) space = newLine();
+      } else if (opened || previous === ',') {
+        space = newLine();
+      } else if (previous === ':') {
+        space = ' ';
+      }
+      if (text === '{' || text === '[') depth++;
+      previous = text;
+      tokens.push({ start: match.index, end, text, space });
     }
     return tokens;
   },
@@ -99,22 +183,8 @@ const JsonUtils = {
    */
   format(jsonString, spaces = 2) {
     try {
-      let depth = 0;
-      let previous = '';
       let result = '';
-      const newLine = () => '\n' + ' '.repeat(depth * spaces);
-      for (const token of this.tokenize(jsonString)) {
-        const opened = previous === '{' || previous === '[';
-        if (token === '}' || token === ']') {
-          depth--;
-          if (!opened) result += newLine();
-        } else if (opened || previous === ',') {
-          result += newLine();
-        }
-        result += token === ':' ? ': ' : token;
-        if (token === '{' || token === '[') depth++;
-        previous = token;
-      }
+      for (const { space, text } of this.tokenize(jsonString, spaces)) result += space + text;
       return result;
     } catch (e) {
       throw new Error(`Format error: ${e.message}`, { cause: e });
@@ -126,33 +196,34 @@ const JsonUtils = {
    * Unlike a full replacement, they keep the cursor and the folded blocks of an editor.
    */
   getFormatEdits(jsonString) {
-    const formatted = this.format(jsonString);
     const edits = [];
-    let from = 0;
-    let to = 0;
-    const skipSpace = (text, start) => {
-      let end = start;
-      while (/[ \t\r\n]/.test(text.charAt(end))) end++;
-      return end;
-    };
-    const compareSpace = () => {
-      const fromEnd = skipSpace(jsonString, from);
-      const toEnd = skipSpace(formatted, to);
-      const text = formatted.slice(to, toEnd);
+    let start = 0;
+    const compare = (end, text) => {
       // An editor can use CRLF line ends: this is not a difference
-      if (jsonString.slice(from, fromEnd).replace(/\r\n/g, '\n') !== text) {
-        edits.push({ start: from, end: fromEnd, text });
+      if (jsonString.slice(start, end).replace(/\r\n/g, '\n') !== text) {
+        edits.push({ start, end, text });
       }
-      from = fromEnd;
-      to = toEnd;
     };
     for (const token of this.tokenize(jsonString)) {
-      compareSpace();
-      from += token.length;
-      to += token.length;
+      compare(token.start, token.space);
+      start = token.end;
     }
-    compareSpace();
+    compare(jsonString.length, '');
     return edits;
+  },
+
+  /**
+   * New place of a cursor after format edits. After a value, it stays before the new line end:
+   * the user can still be typing a number.
+   */
+  moveOffset(jsonString, edits, offset) {
+    let shift = 0;
+    for (const { start, end, text } of edits) {
+      if (start > offset || (start === offset && /[^\s{[,:]/.test(jsonString.charAt(offset - 1)))) break;
+      if (end >= offset) return start + shift + text.length;
+      shift += text.length - (end - start);
+    }
+    return offset + shift;
   },
 
   /**
@@ -160,7 +231,9 @@ const JsonUtils = {
    */
   compact(jsonString) {
     try {
-      return this.tokenize(jsonString).join('');
+      let result = '';
+      for (const { text } of this.tokenize(jsonString)) result += text;
+      return result;
     } catch (e) {
       throw new Error(`Compact error: ${e.message}`, { cause: e });
     }
@@ -377,29 +450,23 @@ const JsonUtils = {
   },
 
   /**
-   * Sort object keys alphabetically (deep)
+   * Write JSON with sorted keys (deep). An object cannot hold this order: it puts whole-number keys first.
    */
-  sortKeys(obj, descending = false) {
-    if (Array.isArray(obj)) {
-      return obj.map((item) => this.sortKeys(item, descending));
-    }
+  stringifySorted(value, descending = false, indent = '') {
+    const isArray = Array.isArray(value);
+    if (!isArray && this.getType(value) !== 'object') return JSON.stringify(value);
 
-    if (this.getType(obj) === 'object') {
-      const sorted = Object.create(null); // accepts a "__proto__" key
-      Object.keys(obj)
-        .sort((a, b) => {
-          if (descending) {
-            return b.localeCompare(a);
-          }
-          return a.localeCompare(b);
-        })
-        .forEach((key) => {
-          sorted[key] = this.sortKeys(obj[key], descending);
-        });
-      return sorted;
-    }
-
-    return obj;
+    const inner = `${indent}  `;
+    const write = (child) => this.stringifySorted(child, descending, inner);
+    const items = isArray
+      ? value.map(write)
+      : Object.keys(value)
+          .sort((a, b) => (descending ? compareKeys(b, a) : compareKeys(a, b)))
+          .map((key) => `${JSON.stringify(key)}: ${write(value[key])}`);
+    const [open, close] = isArray ? '[]' : '{}';
+    return items.length === 0
+      ? open + close
+      : `${open}\n${inner}${items.join(`,\n${inner}`)}\n${indent}${close}`;
   },
 
   /**
@@ -407,17 +474,21 @@ const JsonUtils = {
    */
   toYaml(obj) {
     if (!window.jsyaml) throw new Error('js-yaml library not loaded');
-    const { dump, DUMP_SCHEMA, intCoreTag, floatCoreTag } = window.jsyaml;
+    const { dump, DUMP_SCHEMA } = window.jsyaml;
     const isInteger = (value) => /^-?\d+$/.test(value.rawJSON);
-    const withRawNumbers = (tag, accepts) => ({
-      ...tag,
-      identify: (value) => (this.isRawNumber(value) ? accepts(value) : tag.identify(value)),
-      represent: (value) => (this.isRawNumber(value) ? value.rawJSON : tag.represent(value)),
-    });
+    const withRawNumbers = (name, accepts) => {
+      // The tags of this schema also put quotes around text that YAML 1.1 reads as a number: "12:30"
+      const tag = DUMP_SCHEMA.tags.find(({ tagName }) => tagName === `tag:yaml.org,2002:${name}`);
+      return {
+        ...tag,
+        identify: (value) => (this.isRawNumber(value) ? accepts(value) : tag.identify(value)),
+        represent: (value) => (this.isRawNumber(value) ? value.rawJSON : tag.represent(value)),
+      };
+    };
     return dump(obj, {
       schema: DUMP_SCHEMA.withTags(
-        withRawNumbers(intCoreTag, isInteger),
-        withRawNumbers(floatCoreTag, (value) => !isInteger(value))
+        withRawNumbers('int', isInteger),
+        withRawNumbers('float', (value) => !isInteger(value))
       ),
     });
   },
@@ -427,7 +498,7 @@ const JsonUtils = {
    */
   fromYaml(yamlString) {
     if (!window.jsyaml) throw new Error('js-yaml library not loaded');
-    const { load, CORE_SCHEMA, mergeTag, intCoreTag, floatCoreTag } = window.jsyaml;
+    const { load, CORE_SCHEMA, mapTag, mergeTag, intCoreTag, floatCoreTag } = window.jsyaml;
     const withFallback = (tag, accepts, fallback) => ({
       ...tag,
       resolve: (source, isExplicit) => {
@@ -435,10 +506,18 @@ const JsonUtils = {
         return !tag.checkPattern(source) || accepts(value, source) ? value : fallback(source);
       },
     });
+    const toKey = (key) => (this.isRawNumber(key) ? key.rawJSON : key);
     const data = load(yamlString, {
+      // The default (10,000) refuses normal files. checkExpandedSize also limits the result.
+      maxTotalMergeKeys: 1e6,
       schema: CORE_SCHEMA.withTags(
         // js-yaml 5 no longer merges `<<: *anchor` keys by default
         mergeTag,
+        {
+          ...mapTag,
+          addPair: (map, key, value) => mapTag.addPair(map, toKey(key), value),
+          has: (map, key) => mapTag.has(map, toKey(key)),
+        },
         withFallback(intCoreTag, Number.isSafeInteger, (source) => this.rawNumber(String(BigInt(source)))),
         withFallback(
           floatCoreTag,
@@ -463,8 +542,9 @@ const JsonUtils = {
       size += typeof value === 'string' ? value.length + 1 : 1;
       if (size > limit) throw new Error('the aliases expand to too much data');
       if (value !== null && typeof value === 'object') {
+        const isArray = Array.isArray(value);
         for (const [key, child] of Object.entries(value)) {
-          size += key.length;
+          if (!isArray) size += key.length;
           pending.push(child);
         }
       }

@@ -26,6 +26,7 @@ const App = {
 
     // Initial check for shared snippet
     this.handleShareHash();
+    window.addEventListener('hashchange', () => this.handleShareHash());
 
     console.log('JSON Lab initialized');
   },
@@ -187,8 +188,8 @@ const App = {
       if (e.shiftKey && key === 'f') run(() => this.format());
       if (!e.shiftKey && key === 'd') run(() => Theme.toggle());
 
-      // Text fields have their own undo
-      if (e.target.matches?.('input, textarea')) return;
+      // Text fields have their own undo. In Firefox and Safari, Monaco also types in a textarea.
+      if (e.target.matches?.('input, textarea:not(.inputarea)')) return;
       if (!e.shiftKey && key === 'z') run(() => this.undo());
       if ((e.shiftKey && key === 'z') || key === 'y') run(() => this.redo());
     });
@@ -317,12 +318,16 @@ const App = {
   },
 
   /**
-   * Ask before a shared workspace replaces content that the user saved
+   * Ask before a shared workspace replaces content of the user
    */
   async confirmReplace(state) {
+    const editors = [...this.editors, this.schemaManager?.payloadEditor, this.schemaManager?.schemaEditor];
     for (const [id, content] of Object.entries(this.sharedContents(state))) {
-      const saved = await StorageUtils.loadFromIndexedDB(StorageUtils.KEYS.WORKSPACE_CONTENT + id, '');
-      if (saved !== content && !JsonUtils.isBlank(saved) && saved.trim() !== TextEditor.getDefaultJson()) {
+      // The storage gets a change after a delay. The schema editors do not exist before their mode opens.
+      const current =
+        editors.find((editor) => editor?.id === id)?.getValue() ||
+        (await StorageUtils.loadFromIndexedDB(StorageUtils.KEYS.WORKSPACE_CONTENT + id, ''));
+      if (current !== content && !JsonUtils.isBlank(current) && current.trim() !== TextEditor.getDefaultJson()) {
         return Modal.confirm(
           'This link replaces the content of your editors. Do you want to continue?',
           'Load shared workspace'
@@ -339,9 +344,8 @@ const App = {
       const content = await response.text();
       const editor = target || this.activeEditor || this.editors[0];
       // Some URLs name the file in the query: /export?file=report.csv
-      const { pathname, search } = new URL(url, window.location.href);
-      const fileName = [pathname, search].find((part) => /\.(csv|ya?ml)$/i.test(part)) ?? pathname;
-      editor.handleImportContent(content, fileName);
+      const { pathname, searchParams } = new URL(url, window.location.href);
+      editor.handleImportContent(content, pathname, ...searchParams.values());
     } catch (e) {
       this.showToast('Failed to load URL: ' + e.message, 'error');
     }

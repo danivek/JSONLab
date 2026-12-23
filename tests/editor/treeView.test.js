@@ -48,6 +48,14 @@ describe('TreeView rendering', () => {
     expect(container.children).toHaveLength(1);
   });
 
+  it('does not show the previous data after invalid text', () => {
+    tree.render('{"old":1}');
+    tree.render('{"new":1,}');
+    tree.expandAll();
+    expect(container.textContent).toContain('Invalid JSON');
+    expect(paths()).toEqual([]);
+  });
+
   it('collapses and expands one node', () => {
     tree.render('{"a":{"b":1}}');
     const toggle = header('a').querySelector('.tree-toggle');

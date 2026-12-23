@@ -21,6 +21,8 @@ window.setTimeout = (...args) => {
 
 const documentListeners = [];
 const addDocumentListener = document.addEventListener.bind(document);
+const windowListeners = [];
+const addWindowListener = window.addEventListener.bind(window);
 
 beforeEach(() => {
   localStorage.clear();
@@ -54,12 +56,17 @@ beforeEach(() => {
     documentListeners.push(args);
     addDocumentListener(...args);
   };
+  window.addEventListener = (...args) => {
+    windowListeners.push(args);
+    addWindowListener(...args);
+  };
 });
 
 afterEach(() => {
   vi.useRealTimers();
   timers.splice(0).forEach((timer) => clearTimeout(timer));
   documentListeners.splice(0).forEach((args) => document.removeEventListener(...args));
+  windowListeners.splice(0).forEach((args) => window.removeEventListener(...args));
   document.body.innerHTML = '';
   document.documentElement.removeAttribute('data-theme');
   history.replaceState(null, '', '/');

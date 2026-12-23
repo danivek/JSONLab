@@ -4,6 +4,7 @@ export default class QueryController {
     this.queryInputEditor = null;
     this.queryOutputEditor = null;
     this.queryAbortController = null;
+    this.isResultRounded = false;
   }
 
   init() {
@@ -86,7 +87,9 @@ export default class QueryController {
 
       if (window.QueryUtils) {
         result = QueryUtils.query(data, query, engine);
-        this.queryOutputEditor?.setValue(JSON.stringify(result, null, 2));
+        const { text, isRounded } = JsonUtils.stringifyResult(result, inputJson);
+        this.isResultRounded = isRounded;
+        this.queryOutputEditor?.setValue(text);
       }
     } catch (e) {
       this.queryOutputEditor?.setValue(`Error: ${e.message}`);
@@ -104,7 +107,8 @@ export default class QueryController {
       JSON.parse(resultStr);
       if (this.app.editors[0]) {
         this.app.editors[0].setValue(resultStr);
-        this.app.showToast('Query result applied to editor', 'success');
+        if (this.isResultRounded) this.app.showToast('Query result applied, but some large numbers are rounded');
+        else this.app.showToast('Query result applied to editor', 'success');
       }
     } catch {
       this.app.showToast('Result is not valid JSON', 'error');
